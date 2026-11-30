@@ -315,3 +315,29 @@ OMP_NUM_THREADS=1 python3 -m pytest -q old_network/old_tests
 # 両方を検査
 OMP_NUM_THREADS=1 python3 -m pytest -q tests old_network/old_tests
 ```
+
+### RAFTの公式コード
+
+公式リポジトリ https://github.com/princeton-vl/RAFT のコードを
+`third_party/RAFT/` に通常のフォルダとして取り込んでいます。
+取得元のコミットは `2888e15a51fa41140771d3f498ed8023cff098d1` です。
+公式ソースコードとBSD 3-Clauseのライセンス・著作権表示を保持しています。
+
+RAFTのファイルも研究リポジトリで一緒に管理するため、コミット・プッシュ後は
+サーバーで通常の `git pull` を行えば取得できます。サブモジュールの初期化は不要です。
+今後RAFTを変更する場合も、研究コードと同じリポジトリに変更履歴が残ります。
+
+FlyingChairs専用の固定重みを使い、アノマリーの隣接時刻フローと有効マスクを直接結合する経路を追加しました。
+既存のRAFTなし設定はそのまま使用できます。新方式は `config_temporal_mean_raft.yaml` で選択します。
+公式コードにはパッケージ読み込み用のインポート分岐だけを追加し、元のネットワーク構造を保持しています。
+
+重みはGit管理対象外です。サーバーでは `python3 -m data_tools.download_raft_weights` で取得してください。
+学習・復元・可視化の手順と設計上の注意点は [RAFT導入](docs/RAFT導入.md) を参照してください。
+
+追加した主なファイル：
+
+- `src/models/raft_features.py`：固定RAFT・偏差入力変換・フロー有効マスク。
+- `config_temporal_mean_raft.yaml`：RAFT付きの学習設定。
+- `data_tools/download_raft_weights.py`：公式FlyingChairs重みの取得・ハッシュ検査。
+- `visualize/visualize_raft.py`：隣接8組の偏差・移動量・有効マスクの確認。
+- `tests/test_raft_features.py`：方向・マスク・勾配・重み固定・復元の検査。

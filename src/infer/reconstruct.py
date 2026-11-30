@@ -5,13 +5,15 @@ from __future__ import annotations
 
 # ── 使用するライブラリ・共通処理 ──────────────────
 import argparse
+import hashlib
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import torch
 
-from src.models import AnomalyInpaintingGenerator, AverageEstimationGenerator
+from src.models import AverageEstimationGenerator
+from src.models.generator import build_anomaly_generator
 from src.utils.config import load_config
 from src.utils.checkpoint import load_generator_state
 from src.utils.normalization import anomaly_to_sst_scale
@@ -73,6 +75,16 @@ def load_generator_checkpoint(
     load_generator_state(model, checkpoint)
 
 
+def flow_input_hash(sst, mask):
+    """フローの元入力を特定し、別サンプルとの取り違えを防ぐ。"""
+    digest = hashlib.sha256()
+    for value in (sst, mask):
+        array = value.detach().cpu().float().numpy()
+        digest.update(str(array.shape).encode())
+        digest.update(array.tobytes())
+    return digest.hexdigest()
+
+
 def run_reconstruction(
     *,
     config: dict[str, Any],
@@ -90,7 +102,7 @@ def run_reconstruction(
     }
     time_steps = int(config["data"]["time_steps"])
     average_generator = AverageEstimationGenerator(time_steps=time_steps).to(device)
-    anomaly_generator = AnomalyInpaintingGenerator(time_steps=time_steps, anomaly_scale=anomaly_to_sst_scale(config["data"])).to(device)
+    anomaly_generator = build_anomaly_generator(config, load_flow_weights=False).to(device)
     nearest = config["data"].get("baseline_method", "learned") == "temporal_mean_nearest"
     if not nearest:
         load_generator_checkpoint(average_generator, average_checkpoint, device)
@@ -110,11 +122,12 @@ def run_reconstruction(
             inputs["monthly_average"],
             inputs["monthly_mask"],
         )
-        pred_anomaly = anomaly_generator(
-            inputs["sst_volume"],
-            inputs["mask_volume"],
-            pred_weekly.unsqueeze(2),
+        flow_enabled = anomaly_generator.flow_features is not None
+        result = anomaly_generator(
+            inputs["sst_volume"], inputs["mask_volume"], pred_weekly.unsqueeze(2),
+            **({'return_flow': True} if flow_enabled else {}),
         )
+        pred_anomaly, flow = result if flow_enabled else (result, None)
         pred_sst = pred_weekly + pred_anomaly * anomaly_to_sst_scale(config["data"])
 
     output = {
@@ -122,6 +135,13 @@ def run_reconstruction(
         "pred_anomaly": pred_anomaly.detach().cpu().numpy(),
         "pred_sst": pred_sst.detach().cpu().numpy(),
     }
+    if flow is not None:
+        scale = anomaly_generator.flow_config['flow_scale_pixels']
+        output.update(flow_input_sha256=np.array(flow_input_hash(inputs["sst_volume"], inputs["mask_volume"])),
+                      flow_pixels=flow[:,:2].cpu().numpy()*scale,
+                      flow_valid_mask=flow[:,2:3].cpu().numpy(),
+                      flow_direction=np.array('adjacent_forward_source_grid'),
+                      flow_interval_hours=np.array(config['data'].get('time_interval_hours',6)))
     if nearest:
         output.update({key: value.cpu().numpy() for key, value in diagnostics.items()})
     output_path = Path(output_path)

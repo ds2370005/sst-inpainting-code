@@ -33,6 +33,8 @@ def predict_full(model, sst, mask, baseline):
 
 
 def run(config, root, target_time, output, checkpoint=None, device='cpu', baseline_only=False):
+    from src.models.raft_features import validate_flow_config
+    validate_flow_config(config)
     root,output=Path(root),Path(output)
     if output.exists() and any(output.iterdir()):
         raise ValueError('Use a new or empty output directory')

@@ -7,6 +7,7 @@ from __future__ import annotations
 import argparse
 import math
 import random
+import time
 from collections.abc import Mapping
 from contextlib import nullcontext
 from pathlib import Path
@@ -26,6 +27,7 @@ from src.losses import reconstruction_loss, loss_weights
 from src.models.discriminator import build_discriminator
 from src.datasets.unified_dataset import create_training_loader
 from src.models import AnomalyInpaintingGenerator, AverageEstimationGenerator, Discriminator
+from src.models.generator import build_anomaly_generator
 from src.utils.config import load_config
 from src.utils.checkpoint import MODEL_FORMAT, load_generator_state
 from src.utils.normalization import anomaly_to_sst_scale
@@ -154,13 +156,10 @@ def build_anomaly_training_components(
     torch.optim.Optimizer,
 ]:
     optimizer_config = config["optimizer"]
-    generator = AnomalyInpaintingGenerator(
-        time_steps=int(config["data"]["time_steps"]),
-        anomaly_scale=anomaly_to_sst_scale(config["data"]),
-    ).to(device)
+    generator = build_anomaly_generator(config).to(device)
     discriminator = build_discriminator(config["loss"]).to(device)
     optimizer_g = torch.optim.Adam(
-        generator.parameters(),
+        (p for p in generator.parameters() if p.requires_grad),
         lr=float(optimizer_config["lr_generator"]),
         betas=(float(optimizer_config["beta1"]), float(optimizer_config["beta2"])),
     )
@@ -279,6 +278,10 @@ def train_one_epoch(
         weekly_average_5d = weekly_average.unsqueeze(2)
         target_sst = batch["target_sst"]
         target_mask = batch["target_mask"]
+        show_flow = generator.flow_features is not None and log_interval > 0 and (batch_index == 0 or (batch_index+1)%log_interval == 0)
+        if show_flow:
+            print(f'[RAFT batch={batch_index+1}] 隣接8組の偏差フロー＋生成器の順伝播開始', flush=True)
+            started_flow = time.perf_counter()
         with autocast_context():
             pred_anomaly = generator(
                 masked_sst,
@@ -287,6 +290,10 @@ def train_one_epoch(
             )
             # 予測偏差をSSTと同じ正規化尺度へ戻し、基準SSTに足して復元する。
             pred_sst = weekly_average + pred_anomaly * anomaly_scale
+        if show_flow:
+            if device.type == 'cuda':
+                torch.cuda.synchronize(device)
+            print(f'[RAFT batch={batch_index+1}] 順伝播完了: {time.perf_counter()-started_flow:.3f}s', flush=True)
         use_adversarial = "assimilation_sst" in batch and lambda_adv > 0.0
         if use_adversarial:
             # 識別器の更新：実データ同化SSTと生成SSTを識別する。detachで生成器への逆伝播を止める。
@@ -422,6 +429,11 @@ def main() -> None:  # 学習処理: 実データまたはsyntheticで異常補�
         raise ValueError("Real-data training requires --data-root.")
 
     config = apply_cli_overrides(load_config(args.config), args)
+    from src.models.raft_features import validate_flow_config, validate_chairs_file, checkpoint_path
+    flow = validate_flow_config(config)
+    if flow['enabled']:
+        validate_chairs_file(checkpoint_path(flow))
+        print('RAFT: FlyingChairsのみ・固定重み / 隣接8組の偏差フロー＋有効マスク / 5→1チャネル', flush=True)
     nearest = config["data"].get("baseline_method", "learned") == "temporal_mean_nearest"
     if not nearest and not args.synthetic and args.average_checkpoint is None:
         raise ValueError("Real-data anomaly training requires --average-checkpoint.")

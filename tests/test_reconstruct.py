@@ -83,12 +83,13 @@ def test_reconstruction_converts_anomaly_units(tmp_path, monkeypatch):
         def __init__(self, value):
             super().__init__()
             self.value = value
+            self.flow_features = None
 
         def forward(self, sst, *args):
             return torch.full_like(sst[:, :, 0], self.value)
 
     monkeypatch.setattr(module, "AverageEstimationGenerator", lambda **kw: Constant(0.0))
-    monkeypatch.setattr(module, "AnomalyInpaintingGenerator", lambda **kw: Constant(1.0))
+    monkeypatch.setattr(module, "build_anomaly_generator", lambda *a, **kw: Constant(1.0))
     monkeypatch.setattr(module, "load_generator_checkpoint", lambda *args: None)
     monkeypatch.setattr(module.torch, "load", lambda *args, **kwargs: {})
     path = tmp_path / "input.npz"

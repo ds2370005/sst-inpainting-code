@@ -12,6 +12,15 @@ def require_model_format(checkpoint):
 def load_generator_state(model, checkpoint):
     require_model_format(checkpoint)
     state = checkpoint['generator_state_dict']
+    # 旧2入力と新5入力、フロー尺度や時間間隔を取り違えないよう、読み込み前に検査する。
+    expected_flow = hasattr(model, 'flow_signature')
+    if expected_flow != ('flow_signature' in state):
+        raise ValueError('RAFT有無がチェックポイントと異なります。対応する設定と学習済み重みを使用してください')
+    if expected_flow:
+        import torch
+        if state['flow_signature'].shape != model.flow_signature.shape or not torch.equal(
+                state['flow_signature'].cpu(), model.flow_signature.detach().cpu()):
+            raise ValueError('RAFTの形式・反復数・移動量尺度・時間間隔がチェックポイントと異なります')
     if hasattr(model, 'anomaly_scale'):
         import torch
         if 'anomaly_scale' not in state or not torch.allclose(

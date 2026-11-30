@@ -37,9 +37,10 @@ def test_nearest_inference_uses_no_average_checkpoint(tmp_path, monkeypatch):
     import numpy as np
     import src.infer.reconstruct as module
     class Zero(torch.nn.Module):
+        flow_features = None
         def forward(self, sst, *args):
             return torch.zeros_like(sst[:,:,0])
-    monkeypatch.setattr(module, 'AnomalyInpaintingGenerator', lambda **kw: Zero())
+    monkeypatch.setattr(module, 'build_anomaly_generator', lambda *a, **kw: Zero())
     monkeypatch.setattr(module, 'load_generator_checkpoint', lambda *args: None)
     monkeypatch.setattr(module.torch, 'load', lambda *a,**k: {'config':{'data':{'baseline_method':'temporal_mean_nearest'}}})
     config={'data':{'time_steps':9,'min_temp':0.,'max_temp':35.,'anomaly_range':5.,'baseline_method':'temporal_mean_nearest'}}

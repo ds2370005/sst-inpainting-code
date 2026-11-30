@@ -133,6 +133,17 @@ def validate_checkpoint(path, config):
     require_model_format(checkpoint)
     if 'config' not in checkpoint:
         raise ValueError(f'Checkpoint has no configuration to validate: {path}')
+    from src.models.raft_features import flow_settings
+    settings = flow_settings(config.get('optical_flow'))
+    state = checkpoint.get('generator_state_dict', {})
+    if 'projection.weight' in state:
+        if settings['enabled'] != ('flow_signature' in state):
+            raise ValueError('RAFTの有無が学習済み重みと一致しません')
+        if settings['enabled']:
+            expected = torch.tensor([1., settings['iterations'], settings['flow_scale_pixels'],
+                                     float(config['data'].get('time_interval_hours',6))],dtype=torch.float64)
+            if not torch.equal(state['flow_signature'].cpu(),expected):
+                raise ValueError('RAFTの反復数・尺度・時間間隔が学習済み重みと一致しません')
     for key in ('time_steps', 'patch_size', 'time_interval_hours', 'min_temp',
                 'max_temp', 'anomaly_range', 'satellite', 'sample_transforms'):
         default = [] if key == 'sample_transforms' else None
@@ -190,6 +201,8 @@ def run(args, executor=execute):
     total_started = time.perf_counter()
     started_at = datetime.now().astimezone().isoformat()
     config = load_config(args.config)
+    from src.models.raft_features import validate_flow_config
+    validate_flow_config(config)
     nearest = config["data"].get("baseline_method", "learned") == "temporal_mean_nearest"
     if nearest:
         args.stages = [stage for stage in args.stages if stage != "average"]

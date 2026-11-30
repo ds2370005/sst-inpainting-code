@@ -146,14 +146,25 @@ class EncoderDecoder2D(nn.Module):  # ネットワーク定義: 時系列特徴�
 class AnomalyInpaintingGenerator(nn.Module):  # ネットワーク定義: 週平均からの偏差としてSST異常を補完する
     """基準SSTに対する水温偏差を推定する。"""
 
-    def __init__(self, time_steps: int = 9, *, anomaly_scale: float = 2.0 * 5.0 / 35.0) -> None:
+    def __init__(self, time_steps: int = 9, *, anomaly_scale: float = 2.0 * 5.0 / 35.0,
+                 optical_flow=None, flow_interval_hours=6.0, load_flow_weights=True) -> None:
         super().__init__()
         assert time_steps > 0, f"time_steps must be positive, got {time_steps}"
         self.time_steps = time_steps
         if not 0 < anomaly_scale < float("inf"):
             raise ValueError("anomaly_scale must be finite and positive")
         self.register_buffer("anomaly_scale", torch.tensor(float(anomaly_scale)))
-        self.projection = nn.Conv3d(2, 1, kernel_size=1)
+        from src.models.raft_features import flow_settings, RaftFlowFeatures
+        self.flow_config = flow_settings(optical_flow)
+        self.flow_features = None
+        if self.flow_config['enabled']:
+            self.flow_features = RaftFlowFeatures(self.flow_config, load_pretrained=load_flow_weights)
+            # 形式・反復数・移動量尺度・時間間隔を保存し、異なる設定での復元を拒否する。
+            self.register_buffer('flow_signature', torch.tensor(
+                [1., self.flow_config['iterations'], self.flow_config['flow_scale_pixels'], flow_interval_hours],
+                dtype=torch.float64))
+        # RAFT有効時は偏差・観測マスク・横移動・縦移動・フローマスクを直接結合する。
+        self.projection = nn.Conv3d(5 if self.flow_features is not None else 2, 1, kernel_size=1)
         self.encoder_decoder = EncoderDecoder2D(in_channels=time_steps)
 
     def forward(
@@ -161,7 +172,8 @@ class AnomalyInpaintingGenerator(nn.Module):  # ネットワーク定義: 週平
         sst_volume: torch.Tensor,
         mask_volume: torch.Tensor,
         weekly_average: torch.Tensor,
-    ) -> torch.Tensor:
+        *, return_flow: bool = False,
+    ):
         batch, _, time_steps, height, width = _assert_volume_tensor(
             sst_volume,
             "sst_volume",
@@ -185,8 +197,10 @@ class AnomalyInpaintingGenerator(nn.Module):  # ネットワーク定義: 週平
         assert anomaly_volume.shape == (batch, 1, time_steps, height, width)
 
         # 偏差とマスクを結合し、1×1×1畳み込みで入力特徴へ変換する。
-        x = torch.cat([anomaly_volume, mask_volume], dim=1)
-        assert x.shape == (batch, 2, time_steps, height, width)
+        flow = self.flow_features(anomaly_volume, mask_volume) if self.flow_features is not None else None
+        fields = [anomaly_volume, mask_volume] + ([flow] if flow is not None else [])
+        x = torch.cat(fields, dim=1)
+        assert x.shape == (batch, self.projection.in_channels, time_steps, height, width)
         x = self.projection(x)
         assert x.shape == (batch, 1, time_steps, height, width)
         x = x.squeeze(1)
@@ -194,7 +208,7 @@ class AnomalyInpaintingGenerator(nn.Module):  # ネットワーク定義: 週平
 
         pred_anomaly = self.encoder_decoder(x)
         assert pred_anomaly.shape == (batch, 1, height, width), tuple(pred_anomaly.shape)
-        return pred_anomaly
+        return (pred_anomaly, flow) if return_flow else pred_anomaly
 
 
 
@@ -204,3 +218,17 @@ def __getattr__(name):
         from old_network.old_src.models.average_generator import AverageEstimationGenerator
         return AverageEstimationGenerator
     raise AttributeError(name)
+
+
+def build_anomaly_generator(config, *, load_flow_weights=True):
+    """学習・復元で同じ設定から生成器を構築する。復元時のRAFT重みは保存ファイルから読む。"""
+    from src.models.raft_features import validate_flow_config
+    from src.utils.normalization import anomaly_to_sst_scale
+    settings = validate_flow_config(config)
+    return AnomalyInpaintingGenerator(
+        time_steps=int(config['data']['time_steps']),
+        anomaly_scale=anomaly_to_sst_scale(config['data']),
+        optical_flow=settings,
+        flow_interval_hours=float(config['data'].get('time_interval_hours', 6)),
+        load_flow_weights=load_flow_weights,
+    )
