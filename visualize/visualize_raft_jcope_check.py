@@ -81,10 +81,16 @@ def load_cloud_masks(path, seed):
     """保存済み観測マスクから異なる2枚を無作為選択する。1が観測、0が欠損。"""
     with np.load(path, allow_pickle=False) as data:
         masks = np.asarray(data['mask_volume'])
+    original_shape = masks.shape
+    # プレビューはバッチ次元を付けず[1,T,H,W]で保存する。
+    # チャネル軸だけを外し、時刻軸や空間軸は並べ替えない。
     if masks.ndim == 5 and masks.shape[1] == 1:
         masks = masks[:, 0].reshape(-1, *masks.shape[-2:])
+    elif masks.ndim == 4 and masks.shape[0] == 1:
+        masks = masks[0]
     if masks.ndim != 3 or masks.shape[1:] != (256,256):
-        raise ValueError('mask_volumeは[B,1,T,256,256]または[T,256,256]が必要です')
+        raise ValueError(f'mask_volumeの形状が未対応です: {original_shape}。'
+                         '[B,1,T,256,256]、[1,T,256,256]、[T,256,256]が必要です')
     if not np.isin(masks, [0,1]).all():
         raise ValueError('観測マスクは0/1で指定してください')
     masks = masks.astype(bool)

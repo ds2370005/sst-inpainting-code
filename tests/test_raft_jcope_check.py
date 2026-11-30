@@ -56,3 +56,30 @@ def test_cloud_seed_and_empty_score(tmp_path):
     stats,error=score_flow(np.zeros((2,256,256)),np.zeros((2,256,256)),np.zeros((256,256),bool))
     assert stats['pixels']==0 and stats['epe_mean_px'] is None
     assert np.isnan(error).all()
+
+
+@pytest.mark.parametrize('layout', ['unbatched', 'batched', 'frames'])
+def test_saved_preview_mask_layouts(tmp_path, layout):
+    """保存形式が異なっても、同じシードで同じ時刻のマスクを抽出する。"""
+    from visualize.visualize_raft_jcope_check import load_cloud_masks
+    frames = np.ones((9,256,256), dtype=np.uint8)
+    for i in range(9):
+        frames[i, i*20:i*20+30, :100] = 0
+    arrays = dict(frames=frames, unbatched=frames[None], batched=frames[None,None])
+    reference = tmp_path/'reference.npz'
+    candidate = tmp_path/'candidate.npz'
+    np.savez(reference, mask_volume=frames)
+    np.savez(candidate, mask_volume=arrays[layout])
+    expected = load_cloud_masks(reference,42)
+    actual = load_cloud_masks(candidate,42)
+    assert actual[2] == expected[2]
+    np.testing.assert_array_equal(actual[0], expected[0])
+    np.testing.assert_array_equal(actual[1], expected[1])
+
+
+def test_invalid_mask_layout_reports_shape(tmp_path):
+    from visualize.visualize_raft_jcope_check import load_cloud_masks
+    path = tmp_path/'invalid.npz'
+    np.savez(path, mask_volume=np.ones((2,9,256,256), dtype=np.uint8))
+    with pytest.raises(ValueError, match=r'\(2, 9, 256, 256\)'):
+        load_cloud_masks(path,42)
