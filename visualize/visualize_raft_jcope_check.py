@@ -113,8 +113,8 @@ def parse_time(value):
 def temporal_measure(source, destination, flow, backward, source_mask, dest_mask, interior):
     """同じ画素で補正前後の水温差と往復整合性を測る。正解フローの誤差ではない。"""
     warped = sample_at(destination, flow)
-    support = sample_at(dest_mask.astype(float), flow)
-    mask = interior & source_mask & dest_mask & (support >= 1-1e-6) & np.isfinite(warped)
+    # 雲で隠す前のJCOPEを参照する。観測マスクで評価画素を制限しない。
+    mask = np.isfinite(warped)
     back = np.stack([sample_at(component, flow) for component in backward])
     mask &= np.isfinite(back).all(axis=0)
     residual = warped-source
@@ -123,7 +123,7 @@ def temporal_measure(source, destination, flow, backward, source_mask, dest_mask
 
 
 def summarize_temporal(source, destination, residual, fb, mask):
-    """共通評価画素でのみ比較し、評価不能時はnullを保存する。"""
+    """各条件の移動先が画像内にある画素で集計し、評価不能時はnullを保存する。"""
     if not mask.any():
         return dict(pixels=0, mae_before_c=None, mae_after_c=None, forward_backward_mean_px=None)
     return dict(pixels=int(mask.sum()), mae_before_c=float(np.abs(destination-source)[mask].mean()),
@@ -142,11 +142,11 @@ def plot_results(source, cases, path, vmin, vmax):
             fig.colorbar(im,ax=axes[row,col],label='deg C')
         axes[row,0].set_title(c['name']+' / source')
         axes[row,1].set_title('Destination / gray = missing')
-        axes[row,2].imshow(c['mask'],cmap='gray',vmin=0,vmax=1)
-        pick=c['mask'] & (xx%16==0) & (yy%16==0)
+        axes[row,2].imshow(np.where(c['source_mask'],source,np.nan),cmap=cmap,vmin=vmin,vmax=vmax)
+        pick=(xx%16==0) & (yy%16==0)
         axes[row,2].quiver(xx[pick],yy[pick],c['flow'][0,pick],c['flow'][1,pick],
                            angles='xy',scale_units='xy',scale=1,color='red')
-        axes[row,2].set_title(f"Evaluation area: {c['mask'].mean():.1%}")
+        axes[row,2].set_title("Full-field flow / source SST background")
         im=axes[row,3].imshow(c['error'],cmap='magma',vmin=0)
         fig.colorbar(im,ax=axes[row,3],label='Absolute residual (deg C)' if c['temporal'] else 'EPE (px)')
         axes[row,3].set_title('Warp residual (not flow accuracy)' if c['temporal'] else 'Known translation error')
@@ -193,12 +193,11 @@ def run(args):
     full=np.ones(source.shape,dtype=bool)
     shifted,truth,overlap=translated_pair(source,args.dx,args.dy,args.margin)
     _,_,interior=translated_pair(source,0,0,args.margin)
-    common=overlap & m0 & (sample_at(m1.astype(float),truth)>=1-1e-6)
     cases=[]
     for name,dst,a,b,temporal,reference,mask in [
         ('identity',source,full,full,False,np.zeros_like(truth),interior),
-        ('translation_clear',shifted,full,full,False,truth,common),
-        ('translation_cloud',shifted,m0,m1,False,truth,common),
+        ('translation_clear',shifted,full,full,False,truth,overlap),
+        ('translation_cloud',shifted,m0,m1,False,truth,overlap),
         ('temporal_clear',destination,full,full,True,None,interior),
         ('temporal_cloud',destination,m0,m1,True,None,interior)]:
         print(f'{name}: 推定開始',flush=True)
@@ -211,16 +210,11 @@ def run(args):
         else:
             stats,error=score_flow(flow,reference,mask)
             c.update(statistics=stats,error=error,truth=reference)
-            # 雲なし全域の値も残すが、雲ありとの比較は共通領域の値を使用する。
-            if name=='translation_clear': c['all_clear_statistics']=score_flow(flow,reference,overlap)[0]
         cases.append(c)
-    # 実時間差も両推定で評価可能な共通画素を使う。採用率を併記して選択偏りを明示する。
-    shared=cases[-2]['mask'] & cases[-1]['mask']
+    # 共通領域への切り詰めは行わない。画像外への移動だけは残差を定義できない。
     for c in cases[-2:]:
-        c['individual_support_mask']=c['mask'].copy()
-        c['mask']=shared
-        c['statistics']=summarize_temporal(source,destination,c['residual'],c['fb'],shared)
-        c['error']=np.where(shared,np.abs(c['residual']),np.nan)
+        c['statistics']=summarize_temporal(source,destination,c['residual'],c['fb'],c['mask'])
+        c['error']=np.where(c['mask'],np.abs(c['residual']),np.nan)
     args.output.mkdir(parents=True,exist_ok=True)
     arrays={'source_sst':source}
     for c in cases:
@@ -234,9 +228,9 @@ def run(args):
                 clipped_fractions=[float(((f<args.vmin)|(f>args.vmax)).mean()) for f in (source,destination)],
                 checkpoint=str(checkpoint_path(settings)),weights_sha256=CHAIRS_SHA256,
                 iterations=args.iterations,margin=args.margin,translation_xy=[args.dx,args.dy],
+                evaluation_policy='雲・共通領域マスクなし。既知移動は正解の対応が存在する範囲、実時間差は移動先が画像内の範囲。',
                 note='実時間差の水温残差・往復整合性は海流精度ではない。雲マスクは観測マスク由来で陸域等も含み得る。',
-                cases=[dict(name=c['name'],statistics=c['statistics'],evaluation_fraction=float(c['mask'].mean()),
-                            all_clear_statistics=c.get('all_clear_statistics')) for c in cases])
+                cases=[dict(name=c['name'],statistics=c['statistics'],evaluation_fraction=float(c['mask'].mean())) for c in cases])
     (args.output/'statistics.json').write_text(json.dumps(report,ensure_ascii=False,indent=2,allow_nan=False))
     plot_results(source,cases,args.output/'raft_jcope_check.png',args.vmin,args.vmax)
     print(f'保存完了: {args.output.resolve()}',flush=True)
@@ -253,7 +247,7 @@ def main():
     parser.add_argument('--origin', nargs=2, type=int, metavar=('ROW','COL'))
     parser.add_argument('--dx', type=int, default=4, help='右方向の移動画素数')
     parser.add_argument('--dy', type=int, default=2, help='画像の下方向の移動画素数')
-    parser.add_argument('--margin', type=int, default=16, help='移動元・先とも評価から除外する端の幅')
+    parser.add_argument('--margin', type=int, default=0, help='既知移動で追加除外する端の幅。既定は除外なし')
     parser.add_argument('--vmin', type=float, default=0)
     parser.add_argument('--vmax', type=float, default=35)
     parser.add_argument('--checkpoint', default='weights/raft/raft-chairs.pth')

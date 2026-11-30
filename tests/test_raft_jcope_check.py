@@ -83,3 +83,18 @@ def test_invalid_mask_layout_reports_shape(tmp_path):
     np.savez(path, mask_volume=np.ones((2,9,256,256), dtype=np.uint8))
     with pytest.raises(ValueError, match=r'\(2, 9, 256, 256\)'):
         load_cloud_masks(path,42)
+
+
+def test_temporal_evaluation_includes_hidden_pixels():
+    """入力が全欠損でも、隠す前の水温から全域の残差を計算できる。"""
+    from visualize.visualize_raft_jcope_check import temporal_measure
+    source=np.arange(64,dtype=float).reshape(8,8)
+    flow=np.zeros((2,8,8))
+    hidden=np.zeros((8,8),bool)
+    mask,residual,fb=temporal_measure(source,source,flow,flow,hidden,hidden,hidden)
+    assert mask.all()
+    assert np.all(residual==0)
+    flow[0]=1
+    mask,_,_=temporal_measure(source,source,flow,-flow,hidden,hidden,hidden)
+    assert mask[:,:-1].all()
+    assert not mask[:,-1].any()
