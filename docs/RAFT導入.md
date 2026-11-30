@@ -144,3 +144,25 @@ python3 -m visualize.visualize_raft \
 
 テストは `python3 -m pytest -q tests/test_raft_features.py`。
 公式重みが配置済みなら通信なしの実RAFT推論テストも実行する。未配置ならその1件はスキップする。
+
+## JCOPEで雲と時間差の影響を切り分ける
+
+`visualize/visualize_raft_jcope_check.py` は、同一画像、既知移動の雲なし・雲あり、実際の6時間差の雲なし・雲ありの計5条件を診断します。学習は行いません。
+
+```bash
+cd /workspace/sst-inpainting-code
+python3 -m visualize.visualize_raft_jcope_check \
+  --input /data2/itoh/datas/JCOPE-T_aligned \
+  --cloud-input /workspace/sst-inpainting-code/outputs/training_epoch10_preview_001/outputs/preview_input.npz \
+  --output /workspace/sst-inpainting-code/outputs/raft_jcope_cloud_6h_001 \
+  --hours 6 --seed 42 --device cuda
+```
+
+- 同じJCOPE位置を両時刻で使用します。既定では両時刻とも有効な256角の窓を自動選択します。前回と同じ位置を厳密に指定する場合は、前回の `statistics.json` の `origin` を `--origin 行 列` に指定してください。
+- `--frame-index` の時刻から正確に6時間後を日時で検索します。欠損している場合は終了し、別時刻へ勝手に置換しません。
+- `--cloud-input` の `mask_volume` から、異なる部分欠損マスク2枚を固定シードで抽出します。マスクの1は観測、0は欠損です。観測マスク由来なので雲以外の欠損も含み得ます。全欠損・全有効マスクは抽出対象外です。
+- 2条件の雲あり実験には同じ2枚のマスクを使用します。画像間では異なるマスクを使います。欠損部のRAFT入力は0〜255の中央値127.5です。
+- 既知移動では正解の移動先と移動元の観測マスクから評価領域を固定します。雲なしの全領域の値も別途残します。
+- 実時間差では前向きフローで第2画像を第1画像の位置へ対応づけ、水温の絶対差を比較します。往復フローの和の大きさも保存します。両条件とも評価可能な共通画素で比較しますが、評価領域が推定フローに依存するため採用率も確認してください。実時間差の値は正解フローに対する精度ではありません。
+- 出力は `raft_jcope_check.png`、全入力・マスク・フローを含む `raft_jcope_check.npz`、設定・時刻・マスク番号・評価値を記録する `statistics.json` です。空の出力先を指定してください。
+- 入力は生の水温で固定0〜35℃の範囲を使用します。偏差化は行いません。1組だけで結論を出さず、位置・時刻・シードを変えて確認してください。

@@ -28,3 +28,31 @@ def test_ocean_patch_selection():
     assert patch.shape == (256,256)
     with pytest.raises(ValueError):
         select_patch(field, origin=(0,0))
+
+
+def test_temporal_warp_direction():
+    from visualize.visualize_raft_jcope_check import temporal_measure, summarize_temporal
+    y,x=np.indices((32,32))
+    source=(x+2*y).astype(np.float32)
+    dst,truth,mask=translated_pair(source,4,2,5)
+    valid=np.ones_like(mask)
+    support,residual,fb=temporal_measure(source,dst,truth,-truth,valid,valid,mask)
+    stats=summarize_temporal(source,dst,residual,fb,support)
+    assert stats['mae_after_c']==0
+    assert stats['mae_before_c']>0
+    assert stats['forward_backward_mean_px']==0
+
+
+def test_cloud_seed_and_empty_score(tmp_path):
+    from visualize.visualize_raft_jcope_check import load_cloud_masks
+    masks=np.ones((1,1,3,256,256),dtype=np.float32)
+    masks[:,:,0,:50]=0
+    masks[:,:,1,80:180]=0
+    path=tmp_path/'masks.npz'
+    np.savez(path,mask_volume=masks)
+    a,b,indices=load_cloud_masks(path,42)
+    assert indices==load_cloud_masks(path,42)[2]
+    assert not np.array_equal(a,b)
+    stats,error=score_flow(np.zeros((2,256,256)),np.zeros((2,256,256)),np.zeros((256,256),bool))
+    assert stats['pixels']==0 and stats['epe_mean_px'] is None
+    assert np.isnan(error).all()
