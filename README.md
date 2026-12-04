@@ -341,3 +341,7 @@ FlyingChairs専用の固定重みを使い、アノマリーの隣接時刻フ�
 - `data_tools/download_raft_weights.py`：公式FlyingChairs重みの取得・ハッシュ検査。
 - `visualize/visualize_raft.py`：隣接8組の偏差・移動量・有効マスクの確認。
 - `tests/test_raft_features.py`：方向・マスク・勾配・重み固定・復元の検査。
+
+### JCOPEでのフロー補完の検証
+
+Xuらの公式DFC-Netを取り込み、RAFTの隣接フローを補完して水温を運ぶ検証を追加しました。GAN学習とは独立しています。依存関係、公式重みの取得、実行コマンド、原論文との差分は [JCOPEフロー補完検証](docs/JCOPEフロー補完検証.md) を参照してください。既定は公開配布を確認できた2段階であり、3段階の完全再現ではありません。

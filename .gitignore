@@ -27,3 +27,6 @@ logs/
 /crop_overview.png
 # Old experiment outputs
 /olds/smoke_001/
+
+# 学習済み重みとローカル取得記録
+/weights/
