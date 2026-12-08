@@ -32,7 +32,7 @@ def load_transforms(names):
 
 
 class UnifiedSSTDataset(Dataset):
-    def __init__(self,root,config,*,stage,transforms=()):
+    def __init__(self,root,config,*,stage,transforms=(),split="train",include_physical=True):
         if stage not in ('average','anomaly'):raise ValueError('Invalid stage')
         self.root=Path(root);self.stage=stage
         # 前処理の完了状態と保存形式を確認してからデータを使う。
@@ -46,10 +46,15 @@ class UnifiedSSTDataset(Dataset):
         for key in ('patch_size','time_steps','time_interval_hours','min_temp','max_temp','satellite','max_cloud_fraction'):
             if config['data'].get(key)!=self.settings.get(key):
                 raise ValueError(f'Training/preprocessing setting differs: {key}')
-        self.samples=manifest['samples']
+        from src.datasets.period_split import select_period, select_physical
+        if split not in ('train', 'evaluation'):
+            raise ValueError('Unknown split')
+        self.include_physical = include_physical
+        self.samples=select_period(manifest['samples'], config, split)
+        self.period_excluded = len(manifest['samples']) - len(self.samples)
         self.selection_counts=dict(manifest['selection_counts'])
         # 学習対象月でサンプルを絞る。入力履歴を構成する過去フレームは削除しない。
-        months=config['data'].get('training_months')
+        months=config['data'].get('training_months') if split == 'train' else None
         if months is not None:
             if not isinstance(months,list) or not months or any(
                 not isinstance(m,str) or re.fullmatch(r'\d{4}-(0[1-9]|1[0-2])',m) is None for m in months
@@ -76,7 +81,9 @@ class UnifiedSSTDataset(Dataset):
         self.physical_root = self.root
         # 敵対的学習の実画像プールを選ぶ。現方式は毎時JCOPE、旧方式は日別GPVを使用する。
         mode = config['data'].get('assimilation_mode', 'legacy_gpv')
-        if mode == 'hourly':
+        if not include_physical:
+            self.pool=[]
+        elif mode == 'hourly':
             location = config['data'].get('assimilation_root')
             if not location:
                 raise ValueError('Hourly simulation training requires --assimilation-root (prepared physical pool)')
@@ -99,7 +106,15 @@ class UnifiedSSTDataset(Dataset):
             self.pool=manifest['gpv_pools']['weekly' if stage=='average' else 'daily']
         else:
             raise ValueError(f'Unknown assimilation_mode: {mode}')
-        if not self.samples or not self.pool:raise ValueError('No eligible satellite samples or GPV pool; inspect dataset.json')
+        if include_physical:
+            self.pool=select_physical(self.pool, config)
+        if not self.samples or (include_physical and not self.pool):
+            raise ValueError('No eligible samples: 期間内の衛星サンプルまたは学習用物理プールがありません')
+        if config.get('experiment', {}).get('periods'):
+            print(f'Period split: {split}; accepted={len(self.samples)}; excluded={self.period_excluded}', flush=True)
+            print('Satellite monthly counts:', dict(sorted(Counter(r['time'][:7] for r in self.samples).items())), flush=True)
+            if include_physical:
+                print('Physical training monthly counts:', dict(sorted(Counter(r['time'][:7] for r in self.pool).items())), flush=True)
         self.transforms=tuple(transforms)
         self.seed=int(config.get('seed',42))
         self.size=int(self.settings['patch_size'])
@@ -133,13 +148,15 @@ class UnifiedSSTDataset(Dataset):
                     target_sst=sst[:,-1].clone(),target_mask=mask[:,-1].clone())
         # 再現可能な独立抽出を行う。衛星とGPVの時刻・位置は対応付けない。
         rng=np.random.default_rng(np.random.SeedSequence([self.seed,index]))
-        physical=self.pool[int(rng.integers(len(self.pool)))]
-        y,x=physical['origin']
-        values=np.array(read_array(self.physical_root,physical['path'])[y:y+self.size,x:x+self.size],copy=True)
-        if values.shape != (self.size,self.size): raise ValueError('Physical patch outside grid')
-        if not np.isfinite(values).all():raise ValueError('GPV index contains missing pixels; regenerate index')
-        key='assimilation_weekly' if self.stage=='average' else 'assimilation_sst'
-        sample[key]=self.normalize(values[None])[0]
+        physical = None
+        if self.include_physical:
+            physical=self.pool[int(rng.integers(len(self.pool)))]
+            y,x=physical['origin']
+            values=np.array(read_array(self.physical_root,physical['path'])[y:y+self.size,x:x+self.size],copy=True)
+            if values.shape != (self.size,self.size): raise ValueError('Physical patch outside grid')
+            if not np.isfinite(values).all():raise ValueError('GPV index contains missing pixels; regenerate index')
+            key='assimilation_weekly' if self.stage=='average' else 'assimilation_sst'
+            sample[key]=self.normalize(values[None])[0]
         cloud=self.crop(row['frames'][-1],'cloud_mask',origin)
         sample['cloud_mask']=torch.from_numpy(cloud[None].astype(np.float32))
         if self.stage == 'anomaly' and not self.natural_masks:
@@ -163,7 +180,7 @@ class UnifiedSSTDataset(Dataset):
         # 拡張処理にはメタデータを渡し、既存の学習ループにはテンソル辞書だけを返す。
         context=dict(target_time=row['time'],origin=origin,
                      lat=self.lat[origin[0]:origin[0]+self.size],lon=self.lon[origin[1]:origin[1]+self.size],
-                     gpv_time=physical['time'],gpv_origin=physical['origin'],stage=self.stage)
+                     gpv_time=physical['time'] if physical else None,gpv_origin=physical['origin'] if physical else None,stage=self.stage)
         for transform in self.transforms:
             sample=transform(sample,context)
         if not isinstance(sample,dict) or not all(isinstance(v,torch.Tensor) for v in sample.values()):
