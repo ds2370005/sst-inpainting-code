@@ -141,6 +141,8 @@ def run_reconstruction(
                       flow_pixels=flow[:,:2].cpu().numpy()*scale,
                       flow_valid_mask=flow[:,2:3].cpu().numpy(),
                       flow_direction=np.array('adjacent_forward_source_grid'),
+                      flow_completion=np.array(anomaly_generator.flow_config['completion']),
+                      flow_mask_semantics=np.array('finite_in_bounds_not_confidence' if anomaly_generator.flow_config['completion']=='dfc' else 'observed_support_not_confidence'),
                       flow_interval_hours=np.array(config['data'].get('time_interval_hours',6)))
     if nearest:
         output.update({key: value.cpu().numpy() for key, value in diagnostics.items()})

@@ -280,7 +280,7 @@ def train_one_epoch(
         target_mask = batch["target_mask"]
         show_flow = generator.flow_features is not None and log_interval > 0 and (batch_index == 0 or (batch_index+1)%log_interval == 0)
         if show_flow:
-            print(f'[RAFT batch={batch_index+1}] 隣接8組の偏差フロー＋生成器の順伝播開始', flush=True)
+            print(f'[RAFT batch={batch_index+1}] フロー特徴（設定時はDFC補完を含む）＋生成器の順伝播開始', flush=True)
             started_flow = time.perf_counter()
         with autocast_context():
             pred_anomaly = generator(
@@ -433,7 +433,9 @@ def main() -> None:  # 学習処理: 実データまたはsyntheticで異常補�
     flow = validate_flow_config(config)
     if flow['enabled']:
         validate_chairs_file(checkpoint_path(flow))
-        print('RAFT: FlyingChairsのみ・固定重み / 隣接8組の偏差フロー＋有効マスク / 5→1チャネル', flush=True)
+        if flow['completion'] == 'dfc':
+            print('DFC: 既存重み固定 / 往復フロー補完 / 補完後dx・dyと範囲内マスクをGANへ結合', flush=True)
+        print(f"RAFT: FlyingChairsのみ・固定重み / フロー補完={flow['completion']} / 追加特徴を結合して5→1チャネル", flush=True)
     nearest = config["data"].get("baseline_method", "learned") == "temporal_mean_nearest"
     if not nearest and not args.synthetic and args.average_checkpoint is None:
         raise ValueError("Real-data anomaly training requires --average-checkpoint.")

@@ -133,15 +133,14 @@ def validate_checkpoint(path, config):
     require_model_format(checkpoint)
     if 'config' not in checkpoint:
         raise ValueError(f'Checkpoint has no configuration to validate: {path}')
-    from src.models.raft_features import flow_settings
+    from src.models.raft_features import flow_settings, flow_signature
     settings = flow_settings(config.get('optical_flow'))
     state = checkpoint.get('generator_state_dict', {})
     if 'projection.weight' in state:
         if settings['enabled'] != ('flow_signature' in state):
             raise ValueError('RAFTの有無が学習済み重みと一致しません')
         if settings['enabled']:
-            expected = torch.tensor([1., settings['iterations'], settings['flow_scale_pixels'],
-                                     float(config['data'].get('time_interval_hours',6))],dtype=torch.float64)
+            expected = flow_signature(settings, config['data'].get('time_interval_hours',6))
             if not torch.equal(state['flow_signature'].cpu(),expected):
                 raise ValueError('RAFTの反復数・尺度・時間間隔が学習済み重みと一致しません')
     for key in ('time_steps', 'patch_size', 'time_interval_hours', 'min_temp',

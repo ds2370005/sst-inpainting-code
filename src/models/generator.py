@@ -154,15 +154,17 @@ class AnomalyInpaintingGenerator(nn.Module):  # ネットワーク定義: 週平
         if not 0 < anomaly_scale < float("inf"):
             raise ValueError("anomaly_scale must be finite and positive")
         self.register_buffer("anomaly_scale", torch.tensor(float(anomaly_scale)))
-        from src.models.raft_features import flow_settings, RaftFlowFeatures
+        from src.models.raft_features import flow_settings, RaftFlowFeatures, flow_signature
         self.flow_config = flow_settings(optical_flow)
         self.flow_features = None
         if self.flow_config['enabled']:
-            self.flow_features = RaftFlowFeatures(self.flow_config, load_pretrained=load_flow_weights)
+            feature_class = RaftFlowFeatures
+            if self.flow_config['completion'] == 'dfc':
+                from src.models.dfc_features import DfcRaftFlowFeatures
+                feature_class = DfcRaftFlowFeatures
+            self.flow_features = feature_class(self.flow_config, load_pretrained=load_flow_weights)
             # 形式・反復数・移動量尺度・時間間隔を保存し、異なる設定での復元を拒否する。
-            self.register_buffer('flow_signature', torch.tensor(
-                [1., self.flow_config['iterations'], self.flow_config['flow_scale_pixels'], flow_interval_hours],
-                dtype=torch.float64))
+            self.register_buffer('flow_signature', flow_signature(self.flow_config, flow_interval_hours))
         # RAFT有効時は偏差・観測マスク・横移動・縦移動・フローマスクを直接結合する。
         self.projection = nn.Conv3d(5 if self.flow_features is not None else 2, 1, kernel_size=1)
         self.encoder_decoder = EncoderDecoder2D(in_channels=time_steps)

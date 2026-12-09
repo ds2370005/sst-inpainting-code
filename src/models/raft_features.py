@@ -14,7 +14,7 @@ import torch.nn.functional as F
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 CHAIRS_SHA256 = 'c6c75465cf995d137f89ca2e2d08594ed390befbb8859f7f65c48bcc8feb0fd7'
 DEFAULTS = dict(enabled=False, checkpoint='weights/raft/raft-chairs.pth',
-                iterations=12, pair_batch_size=1, flow_scale_pixels=32.0)
+                iterations=12, pair_batch_size=1, flow_scale_pixels=32.0, completion='none', dfc_checkpoints=[], dfc_hole_dilation=2)
 
 
 def flow_settings(options=None):
@@ -34,6 +34,15 @@ def flow_settings(options=None):
         raise ValueError('flow_scale_pixelsは有限の正数で指定してください')
     if not isinstance(settings['checkpoint'], str) or not settings['checkpoint']:
         raise ValueError('checkpointにRAFT重みのパスを指定してください')
+    if settings['completion'] not in ('none', 'dfc'):
+        raise ValueError('completionはnoneまたはdfcです')
+    paths = settings['dfc_checkpoints']
+    if not isinstance(paths, list) or any(not isinstance(p,str) or not p for p in paths):
+        raise ValueError('dfc_checkpointsは重みパスのリストです')
+    if settings['completion']=='dfc' and (not settings['enabled'] or not 1<=len(paths)<=3):
+        raise ValueError('DFCにはenabled: trueと1～3段階の重みが必要です')
+    if type(settings['dfc_hole_dilation']) is not int or settings['dfc_hole_dilation']<0:
+        raise ValueError('dfc_hole_dilationは0以上の整数です')
     return settings
 
 
@@ -166,3 +175,11 @@ class RaftFlowFeatures(nn.Module):
         features = torch.zeros((b,3,t,h,w),device=anomaly.device,dtype=anomaly.dtype)
         features[:,:,:-1] = result.reshape(b,t-1,3,h,w).permute(0,2,1,3,4).to(anomaly.dtype)
         return features
+
+
+def flow_signature(settings, interval):
+    """従来RAFTの署名を保持し、DFC設定が違う重みの誤使用を防ぐ。"""
+    values=[1., settings['iterations'], settings['flow_scale_pixels'], float(interval)]
+    if settings['completion']=='dfc':
+        values += [2., len(settings['dfc_checkpoints']), settings['dfc_hole_dilation']]
+    return torch.tensor(values,dtype=torch.float64)

@@ -57,26 +57,33 @@ def context_tensor(flows, holes, index):
                            for i in ids],axis=0).astype(np.float32)
 
 
-class XuFlowCompletion:
+class XuFlowCompletion(torch.nn.Module):
     """重みの不一致を許さず、第1段階と指定された精緻化段階だけを実行する。"""
-    def __init__(self, checkpoints, device='cpu'):
+    def __init__(self, checkpoints, device='cpu', *, load_pretrained=True, verbose=True):
+        super().__init__()
         if not 1<=len(checkpoints)<=3: raise ValueError('重みは1〜3段階を指定してください')
-        self.device=device;self.models=[];self.provenance=[]
+        self.models=torch.nn.ModuleList();self.provenance=[];self.verbose=verbose
         for i,p in enumerate(checkpoints):
             p=Path(p).expanduser()
             if not p.is_absolute():p=ROOT/p
-            if not p.is_file(): raise FileNotFoundError(f'{p}: python3 -m data_tools.download_dfc_weights を実行してください')
-            state=torch.load(p,map_location='cpu',weights_only=True)
-            state=state.get('model',state)
-            state={k.removeprefix('module.'):v for k,v in state.items()}
             model=Flow_Branch_Multi(input_chanels=33 if i==0 else 66,NoLabels=2 if i==0 else 4)
-            model.load_state_dict(state,strict=True)
+            if load_pretrained:
+                if not p.is_file(): raise FileNotFoundError(f'{p}: python3 -m data_tools.download_dfc_weights を実行してください')
+                state=torch.load(p,map_location='cpu',weights_only=True)
+                state=state.get('model',state)
+                state={k.removeprefix('module.'):v for k,v in state.items()}
+                model.load_state_dict(state,strict=True)
+                self.provenance.append(dict(path=str(p),sha256=hashlib.sha256(p.read_bytes()).hexdigest()))
             model.to(device)
             # 公式train()は戻り値を返さないためeval()を連結しない。
             model.eval()
             model.requires_grad_(False)
             self.models.append(model)
-            self.provenance.append(dict(path=str(p),sha256=hashlib.sha256(p.read_bytes()).hexdigest()))
+
+    def train(self, mode=True):
+        # GANの学習中もDFCの重みと正規化統計を固定する。
+        super().train(False)
+        return self
 
     def complete(self, forward, backward, holes_forward, holes_backward):
         """[N,2,H,W]の隣接往復フローを補完し、既知画素を最終出力でも保持する。"""
@@ -103,16 +110,16 @@ class XuFlowCompletion:
                     for d in range(2):
                         inp=context_tensor(scaled[d],missing[d],i)
                         with torch.no_grad():
-                            pred=model(torch.from_numpy(inp)[None].to(self.device))[0].cpu().numpy()
+                            pred=model(torch.from_numpy(inp)[None].to(next(model.parameters()).device))[0].cpu().numpy()
                         outputs[d].append(np.where(missing[d][i][None],pred,scaled[d][i]))
                 else:
                     inp=np.concatenate([context_tensor(scaled[d],missing[d],i) for d in range(2)])
                     with torch.no_grad():
-                        pred=model(torch.from_numpy(inp)[None].to(self.device))[0].cpu().numpy()
+                        pred=model(torch.from_numpy(inp)[None].to(next(model.parameters()).device))[0].cpu().numpy()
                     for d in range(2):
                         outputs[d].append(np.where(missing[d][i][None],pred[d*2:d*2+2],scaled[d][i]))
             current=[np.stack(v) for v in outputs]
-            print(f'DFC段階{stage+1}/{len(self.models)} 完了: size={size}',flush=True)
+            if self.verbose: print(f'DFC段階{stage+1}/{len(self.models)} 完了: size={size}',flush=True)
         completed=[np.stack([resize_flow(f,original_shape) for f in d]) for d in current]
         for d,raw in enumerate((forward,backward)):
             completed[d]=np.where(holes[d][:,None],completed[d],raw)
