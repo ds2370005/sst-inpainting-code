@@ -116,3 +116,7 @@ python3 -m visualize.visualize_flow_refinement \
 - tests/test_flow_refinement.py：方向・固定・観測保持・教師の必要性・学習保存復元のテスト。
 
 コードを作成した段階であり、実データによる後段の学習や精度向上の確認は未実施です。
+
+## 1サンプルのsmoke
+
+`python3 -m src.train.smoke_flow_refinement`を追加しました。`--data-root`、`--simulation-root`、`--base-checkpoint`、`--run-dir`を指定します。日時は`--target-time`で指定でき、既定は2025-05-10T00:00:00です。位置は既存衛星サンプルと11時刻で有限値のJCOPE海上領域から選びます。1サンプル・1エポック・1更新の後、同じ入力を可視化します。この指標は精度評価には使えません。補正対象がない場合は無補正の診断画像を保存し、学習せず非ゼロ終了します。実データの元ファイルは変更しません。
