@@ -1,0 +1,17 @@
+# 第1段階は既存のNN平均基準GAN。後段だけを独立して学習・比較する。
+flow:
+  raft_weights_kind: chairs  # 現時点では既存重み。SST事前学習済みではない
+  raft_checkpoint: weights/raft/raft-chairs.pth
+  iterations: 12
+  min_temp: 0.0
+  max_temp: 35.0
+  # 以下は論文からの引用値ではなく、初期比較用の調整可能な仮設定。
+  fb_max_pixels: 1.0
+  photometric_max_c: 2.0
+  trigger_c: 0.25
+refiner:
+  max_correction_c: 2.0
+training:
+  epochs: 10
+  batch_size: 8
+  learning_rate: 0.0001
