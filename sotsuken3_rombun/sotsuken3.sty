@@ -1,0 +1,82 @@
+\usepackage[deluxe]{otf}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{enumerate}
+\usepackage{
+  amsmath,
+  amsthm,
+  amssymb,
+  mathtools,
+  bm,
+}
+
+% 図表の体裁
+\usepackage{caption}
+\DeclareCaptionLabelSeparator{zenkakuspace}{\hspace{1zw}}
+\DeclareCaptionFont{boldgothic}{\bfseries\sffamily\gtfamily}
+\captionsetup{skip=0.5zw,labelsep=zenkakuspace,labelfont=boldgothic}
+
+% 強調はゴシック体
+\renewcommand{\em}{\sffamily\gtfamily}
+
+% 表紙の定義
+\newcommand{\shurui}{2026年度\hspace{1zw}卒業論文}
+\renewcommand{\title}[1]{\def\myTitle{#1}}
+\renewcommand{\author}[1]{\def\myAuthor{#1}}
+\newcommand{\shozoku}[1]{\def\myShozoku{#1}}
+\newcommand{\id}[1]{\def\myId{#1}}
+\renewcommand{\date}[1]{\def\myDate{#1}}
+
+\newcommand{\maketitlepage}{%
+  \thispagestyle{empty}
+  \vspace*{2zw}
+  {\centering\fontsize{15pt}{30pt}\selectfont
+    \includegraphics[scale=0.30]{fig/logo_ds.pdf}
+    \par
+    \vspace{1zw}
+    \textsf{大阪成蹊大学データサイエンス学部}
+    \par
+    \textsf{\shurui}
+    \par
+    \vspace{2zw}
+    {\fontsize{18pt}{36pt}\selectfont\textsf{\textbf{\myTitle}}\par}
+    \par
+    \vspace*{\fill}
+    \myShozoku
+    \par
+    \vspace{0.5zw}
+    {\fontsize{18pt}{18pt}\selectfont\myAuthor}
+    \par
+    \vspace{0.5zw}
+    学籍番号：\myId
+    \par
+    \vspace{1zw}
+    {\myDate}\hspace{1zw}提出
+    \par}
+  \vspace{2zw}
+  \setcounter{page}{0}
+  \clearpage}
+
+% 目次の定義
+\newcommand{\maketoc}{%
+  \pagenumbering{roman}
+  \tableofcontents
+  \clearpage
+  \pagenumbering{arabic}
+  \setcounter{page}{1}}
+
+% 付録の定義
+\newcommand{\beginappendix}{%
+  \clearpage
+  \appendix}
+
+% 生成AI利用の定義
+\newcommand{\begingenai}{%
+  \clearpage}
+
+% 定理環境
+\newtheorem{thm}{定理}
+\newtheorem{prop}[thm]{命題}
+\newtheorem{lem}[thm]{補題}
+\newtheorem{cor}[thm]{系}
+\newtheorem{defn}{定義}

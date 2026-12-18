@@ -1,0 +1,273 @@
+%#!ptex2pdf -l -u sotsuken3_rombun
+\documentclass[
+  uplatex,
+  dvipdfmx,
+  paper=a4paper,
+  fontsize=10pt,
+]{jlreq}
+\usepackage{sotsuken3}
+
+\title{あいうえおかきくけこさしすせそに関する\\たちつてとなにぬねの} % 題目
+\author{成蹊　太郎} % 著者
+\shozoku{ほげほげ研究室} % 所属研究室
+\id{01234567} % 学籍番号
+\date{2027年1月99日} % 提出日
+
+% 他からの参照がない数式の式番号を消したい場合は次行のコメントを外す．
+\mathtoolsset{showonlyrefs}
+
+% パッケージの読み込み，独自コマンドの定義などはここに書いてください．
+% \usepackage{tikz}
+
+\begin{document}
+\maketitlepage
+\maketoc
+
+\textcolor{red}{\textsf{%
+  下記は卒業論文のサンプルです．
+  \LaTeX における
+  節（sectionなど）の作り方，
+  図表の載せ方，
+  参考文献の入れ方，
+  数式の書き方などの参考にしてください．
+  内容に意味はありません．}}
+
+\section{はじめに}
+
+はじめにはイントロでありintroductionである．
+緒言ということもある．
+ここを書くのが最も大変であり，頑張って書いていないと読者の読む気が失せるらしい．
+図\ref{fig:論文を読む猫}のように猫でも読めるくらい平易に書かないといけないらしい．
+周辺分野の説明なども参考文献付きで必要らしい\cite{緒言(1989)}．
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[scale=0.60]{fig/neko.png}
+  \caption{論文を読む猫．}
+  \label{fig:論文を読む猫}
+\end{figure}
+
+ああああああああああああああああああああああああああああああああ，
+ああああああああああああああああああああああああああああああああいうえお．
+
+\section{ほげほげほげら}
+
+あいうえお，
+かきくけこ，
+さしすせそ，
+たちつてと，
+なにぬねの．
+はひふへほ，
+まみむめも，
+やゆよ，
+らりるれろ，
+わをん．
+いろはにほへとちりぬるを，
+わかよたれそつねならむ，
+うゐのおくやまけふこえて，
+あさきゆめみしゑひもせす．
+改段落は空白行で．
+
+次は箇条書きの例である．
+\begin{itemize}
+  \item
+  生麦，生米，生卵
+  \item
+  隣の客はよく柿食う客だ
+  \item
+  坊主が屏風に上手に坊主の絵を描いた
+\end{itemize}
+次は箇条書き（番号付き）の例である．
+\begin{enumerate}[(i) ]
+  \item
+  生麦，生米，生卵
+  \item
+  隣の客はよく柿食う客だ
+  \item
+  坊主が屏風に上手に坊主の絵を描いた
+\end{enumerate}
+番号の体裁はいろいろである．
+\begin{enumerate}[1. ]
+  \item
+  生麦，生米，生卵
+  \item
+  隣の客はよく柿食う客だ
+  \item
+  坊主が屏風に上手に坊主の絵を描いた
+\end{enumerate}
+こんなのもある．
+\begin{enumerate}[a) ]
+  \item
+  生麦，生米，生卵
+  \item
+  隣の客はよく柿食う客だ
+  \item
+  坊主が屏風に上手に坊主の絵を描いた
+\end{enumerate}
+
+\subsection{ジュゲムの寿命}
+
+寿限無・寿限無，
+五劫の擦り切れ，
+海砂利水魚の水行末・雲来末・風来末，
+食う寝る処に住む処， 
+藪ら柑子の藪柑子，
+パイポ・パイポ，パイポのシューリンガン，
+シューリンガンのグーリンダイ， 
+グーリンダイのポンポコピーのポンポコナーの長久命の長助．
+図\ref{fig:ほげほげ}はジュゲムの例である．
+
+\begin{figure}
+  \centering
+  \includegraphics[scale=0.20]{fig/jugemu.pdf}
+  \caption{ジュゲムの例．}
+  \label{fig:ほげほげ}
+\end{figure}
+
+ジュゲムの平均寿命$f_{\mathrm{J}}$について次の{\em Horafukiの公式}\cite{Horafuki(1994)}が知られている．
+\begin{align}\label{eq:ジュゲムの寿命}
+  f_{\mathrm{J}}(x,y) = e^x + e^{-y} + \frac{\log x}{\alpha \cos x + \beta \tan y} + \gamma \int_{x}^{y} \sin t \,dt
+\end{align}
+ただし$x,y$はジュゲムの巣穴の位置座標である．
+また$\alpha,\beta,\gamma$は定数である．
+
+\subsection{粉物の摂取量}
+
+吾輩は猫である．名前はまだ無い．
+どこで生れたかとんと見当がつかぬ．
+何でも薄暗いじめじめした所でニャーニャー泣いていた事だけは記憶している．
+吾輩はここで始めて人間というものを見た．
+しかもあとで聞くとそれは書生という人間中で一番獰悪な種族であったそうだ．
+{\em この書生というのは時々我々を捕えて煮て食う}という話である．
+
+吾輩がある1年間に粉物を食べた回数を表\ref{tbl:吾輩と粉物}に示す．
+ただし粉物の定義は麦沢\cite{麦沢(2010)}およびPasta \cite{Pasta(1980)}に基づいている．
+
+\begin{table}
+  \centering
+  \caption{吾輩による粉物の摂取回数．}
+  \label{tbl:吾輩と粉物}
+  \begin{tabular}{c|rrrr}
+    & お好み焼き & たこ焼き & イカ焼き & その他 \\
+    \hline
+    春 & 45 & 33 & 2 & 8 \\
+    夏 & 32 & 18 & 19 & 1 \\
+    秋 & 33 & 20 & 11 & 0 \\
+    冬 & 15 & 102 & 1 & 7
+  \end{tabular}
+\end{table}
+
+\section{定理とか証明とか}
+
+平方数の和の公式は有名である\cite{平方(2025)}．
+\begin{align}\label{eq:平方和の公式}
+  \sum_{k=1}^{n} k^2 = 1^2 + 2^2 + 3^2 + \cdots + n^2 = \frac{n(n+1)(2n+1)}{6}
+\end{align}
+公式の証明は付録\ref{sec:平方和の公式の証明}に置く．
+
+この公式を見ると，分数$n(n+1)(2n+1)/6$は実は割り切れて整数になることがわかる．
+例えば$n=2$のとき
+\begin{align}
+  \frac{2 \times 3 \times 5}{6} = \frac{30}{6} = 5
+\end{align}
+であり，$n=10$のとき
+\begin{align}
+  \frac{10 \times 11 \times 21}{6} = \frac{2310}{6} = 385
+\end{align}
+である．
+言い換えると公式\eqref{eq:平方和の公式}は次の定理を含んでいる．
+
+\begin{thm}
+  任意の自然数$n$に対して，
+  整数$n(n+1)(2n+1)$は$6$の倍数である．
+\end{thm}
+
+\begin{proof}
+公式\eqref{eq:平方和の公式}は定理の証明に他ならないが，別の証明を考えてみる．
+定理の主張は次の{\em 4倍した}主張と同値である：
+任意の自然数$n$に対して，整数$(2n)(2n+1)(2n+2)$は$24$の倍数である．
+以下ではこの主張を証明する．
+
+$n$を自然数とする．
+$2n$と$2n+2$は連続する2つの偶数であるから，一方は$2$の倍数であり他方は$4$の倍数である．
+したがって$(2n)(2n+2)$は$8$の倍数である．
+$2n$と$2n+1$と$2n+2$は連続する3つの整数であるから，どれかひとつは$3$の倍数である．
+以上より$(2n)(2n+1)(2n+2)$は$8$の倍数かつ$3$の倍数である．
+$8 = 2^3$と$3$は互いに素であるから，$(2n)(2n+1)(2n+2)$は$8 \times 3 = 24$の倍数でなければならない．
+\end{proof}
+
+\section{まとめと今後の課題}
+
+あんなことやこんなことをした．
+そんなことやこんなこともした．
+
+あんなことやこんなことをするつもりである．
+そのためにはそんなことやこんなことを調査する必要がある．
+
+\section*{謝辞}
+
+あんなひとやこんなひとにありがとう．
+生成AIのだれだれさん，校正を手伝ってくれてありがとう．
+
+\begin{thebibliography}{99}
+  \bibitem{Horafuki(1994)}
+  O. Horafuki,
+  \textit{Lifespan of green turtles and black turtles},
+  Int. J. Hoge \textbf{35} (1994), 50--67.
+  \bibitem{Pasta(1980)}
+  N. L. Pasta,
+  All about Pasta and Pizza, third ed.,
+  Hungry Press, New York, 1980.
+  \bibitem{緒言(1989)}
+  緒はじめ，
+  緒言の書き方百選，
+  大阪出版，1989．
+  \bibitem{平方(2025)}
+  平方院数美，
+  二乗にまつわる公式とその工学的応用について，
+  日本平方学会論文誌\textbf{49}（2025），25--36．
+  \bibitem{麦沢(2010)}
+  麦沢麺吉，
+  麺と粉物への数理的アプローチ，
+  腹ぺこ書店，2010．
+\end{thebibliography}
+
+\textcolor{red}{\textsf{%
+    参考文献の書き方には様々な流儀があり分野により異なる場合が多いです．
+    詳しいことは指導教員などにお尋ねください．}}
+
+\beginappendix
+
+\textcolor{red}{\textsf{%
+    本文に含めない付録および生成AIの使用に関する説明はここに記載してください．
+    記載することがない場合は直前のコマンド\texttt{\textbackslash beginappendix}から削除してください．}}
+\section{平方和の公式の証明}
+\label{sec:平方和の公式の証明}
+
+公式\eqref{eq:平方和の公式}は，
+和公式
+\begin{align}\label{eq:和公式}
+  \sum_{k=1}^{n} k = \frac{n (n+1)}{2}, \qquad
+  \sum_{k=1}^{n} k (k+1) = \frac{n (n+1) (n+2)}{3}
+\end{align}
+から次のようにして導ける．
+\begin{align}
+  \sum_{k=1}^{n} k^2
+  & = \sum_{k=1}^{n} k (k+1) - \sum_{k=1}^{n} k \\[2\jot]
+  & = \frac{n (n+1) (n+2)}{3} - \frac{n (n+1)}{2} \\[2\jot]
+  & = \frac{n (n+1) (2n+1)}{6}
+\end{align}
+和公式\eqref{eq:和公式}の証明はどうするんだっけ？
+
+\section*{生成AIの使用目的および方法}
+
+図\ref{fig:論文を読む猫}の画像を作成するために生成AIを使用した．
+詳細は次の通りである．
+\begin{description}
+  \item[使用した生成AI]
+  Midjourney V8，2026年10月20日
+  \item[使用したプロンプト]
+  A black cat is reading a scientific paper.
+\end{description}
+
+\end{document}

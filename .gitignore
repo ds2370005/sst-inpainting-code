@@ -30,3 +30,25 @@ logs/
 
 # 学習済み重みとローカル取得記録
 /weights/
+
+# =========================
+# LaTeX temporary files
+# =========================
+/sotsuken3_rombun/**/*.aux
+/sotsuken3_rombun/**/*.log
+/sotsuken3_rombun/**/*.toc
+/sotsuken3_rombun/**/*.dvi
+/sotsuken3_rombun/**/*.out
+/sotsuken3_rombun/**/*.fls
+/sotsuken3_rombun/**/*.fdb_latexmk
+/sotsuken3_rombun/**/*.synctex.gz
+/sotsuken3_rombun/**/*.bbl
+/sotsuken3_rombun/**/*.blg
+/sotsuken3_rombun/**/*.lof
+/sotsuken3_rombun/**/*.lot
+
+# Generated thesis PDF
+/sotsuken3_rombun/sotsuken3_rombun.pdf
+
+# Local VSCode settings
+/.vscode/settings.json
