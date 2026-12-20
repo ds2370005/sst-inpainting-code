@@ -1,5 +1,42 @@
 # 第2段階フローGAN：最小構成
 
+## 1コマンドで事前計算からsmokeまで実行
+
+プロジェクト直下で次の1コマンドを実行できます。
+
+```bash
+python3 -u -m src.train.smoke_flow_gan
+```
+
+既定の入力は `/data2/itoh/datas/unified_sst` と `/data2/itoh/datas/JCOPE-T_aligned`、第1段階重みはプロジェクト内の `outputs/main_training_baseline_epoch20_001/checkpoints/anomaly/latest.pth` です。違う場合は `--data-root`、`--simulation-root`、`--base-checkpoint` で指定してください。公式RAFT重みが未取得の場合は自動ダウンロードせずエラーにします。
+
+次の順番で実行します。
+
+1. 2025年の範囲内で11時刻の衛星履歴・JCOPEの6時間ペアがそろう日時を探します。11枚すべてで陸なし、対象に観測と欠損が共存し、3つの9時刻窓すべてにNN補間の元となる観測がある256パッチを選びます。
+2. JCOPEのReal特徴量を作成します。
+3. ひまわり11枚を切り出します。
+4. 固定した第1段階の3枚の出力と補正前フローを作成します。
+5. 第2段階の1更新smokeと可視化を実行します。
+
+日時未指定時は最初の適合日時、その中で対象観測率が50%に最も近いパッチを決定論的に選択します。精度評価の代表標本ではありません。前回と同じ日時・地点に固定する場合は `--target-time YYYY-MM-DDTHH:MM:SS --row 行番号 --col 列番号` を指定します。指定条件を満たさない場合は別地点へ黙って変更せず停止します。
+
+- 事前計算先：`/data2/itoh/datas/flow_gan_pipeline_smoke_001/`
+- 実行結果：プロジェクト内の `outputs/flow_gan_pipeline_smoke_001/`
+- 全段階の合否・選択位置・所要時間：`pipeline.json`
+- 段階別ログ：`logs/01_real.log` ～ `logs/04_smoke.log`
+- 勾配・重み固定検査：`smoke/report.json`
+- 可視化：`smoke/epoch_001.png`
+
+子プロセスを段階ごとに終了し、前段のGPUメモリを次段へ持ち越しません。途中の失敗で後続処理を停止し、`pipeline.json` に失敗を記録します。既存フォルダは上書きしません。再実行時は、例えば以下のように保存先を変更してください。
+
+```bash
+python3 -u -m src.train.smoke_flow_gan \
+  --run-dir outputs/flow_gan_pipeline_smoke_002 \
+  --cache-dir /data2/itoh/datas/flow_gan_pipeline_smoke_002
+```
+
+反復数は `--iterations`（既定4）、デバイスは `--device`（既定cuda）で一括指定します。手動で段階別に実行したい場合は、以下の説明を参照してください。
+
 ## 目的と範囲
 
 第1段階（過去9時刻の観測平均＋最近傍補間＋既存アノマリーGAN）は変更しません。既存チェックポイントを固定して前・対象・後の3枚を生成します。新規コードは `src/train/train_stage2.py` に分離しており、既存の `main.py` の動作は変えません。
