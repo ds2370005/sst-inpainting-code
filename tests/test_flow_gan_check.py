@@ -12,7 +12,7 @@ import yaml
 from src.models.flow_discriminator import FlowDiscriminator
 from src.models.flow_feature_matching import feature_matching_loss
 from src.train.flow_gan_check_data import prepare_cache, validate_cache
-from src.train.flow_gan_check_training import epoch_schedule, train_check
+from src.train.flow_gan_check_training import epoch_schedule, train_check, previews
 from src.train.run_flow_gan_check import load_settings
 
 
@@ -69,7 +69,7 @@ def cached(tmp_path,monkeypatch):
     monkeypatch.setattr(data,'DifferentiableFrozenRAFT',TinyRAFT)
     monkeypatch.setattr(data,'FrozenReconstruction',TinyStage1)
     monkeypatch.setattr(training,'DifferentiableFrozenRAFT',TinyRAFT)
-    # 描画自体は既存smokeテストで確認済み。学習・再開の順序を短時間で検査する。
+    # 画像と統計の保存は専用テストで実行する。
     monkeypatch.setattr(training,'previews',lambda *a,**k:None)
     monkeypatch.setattr(training,'plot_curves',lambda *a,**k:None)
     satellite=tmp_path/'sat';simulation=tmp_path/'sim'
@@ -119,6 +119,24 @@ def test_precompute_months_and_resume(cached):
     resumed=prepare_cache(config,'cpu',resume=True)
     assert [r['path'] for r in resumed['stage1']]==[r['path'] for r in manifest['stage1']]
     validate_cache(config)
+
+
+def test_saved_preview_statistics(cached, monkeypatch):
+    from src.train import flow_gan_check_training as training
+    monkeypatch.setattr(training, 'previews', previews)
+    cached['training']['epochs'] = 1
+    train_check(cached, 'cpu', resume=True)
+    for epoch in ('epoch_000', 'epoch_001'):
+        folder = Path(cached['paths']['run_dir']) / 'adv_fm' / 'previews' / epoch
+        assert (folder / 'sample_00.png').stat().st_size > 0
+        stats = json.loads((folder / 'samples.json').read_text())[0]
+        with np.load(folder / 'sample_00.npz') as z:
+            mask = z['mask'].astype(bool)
+            mae = np.abs(z['refined'] - z['observed'])[mask].mean()
+            assert stats['refined_observed_mae_c'] == pytest.approx(mae)
+            for key, region in [('observed', mask), ('cloud', ~mask)]:
+                rms = np.sqrt(np.mean(z['correction'][region] ** 2))
+                assert stats[key + '_correction_rms_c'] == pytest.approx(rms)
 
 
 def test_training_full_epochs_fm_and_resume(cached):

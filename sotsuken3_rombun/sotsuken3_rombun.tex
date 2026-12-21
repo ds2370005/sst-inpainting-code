@@ -9,7 +9,7 @@
 \usepackage{xcolor}
 \usepackage[numbers,sort&compress]{natbib}
 
-\title{オプティカルフローを用いた時系列海面水温画像の欠損補完} % 題目
+\title{オプティカルフローを用いた海面水温観測画像の空間構造復元} % 題目
 \author{伊藤　宗真} % 著者
 \shozoku{パターン認識研究室} % 所属研究室
 \id{2370005} % 学籍番号
@@ -124,14 +124,6 @@ GCOM-Cとひまわり8号・9号によって，ほぼ同時刻に同一海域を
 \subsection{基礎とするネットワーク}
 
 本研究が基礎とするHiraharaらのネットワーク構成\cite{hiraharaCloudFreeSeaSurfaceTemperatureImage2022}を図\ref{fig:hirahara-network}に示す．
-
-\begin{figure}[tb]
-  \centering
-  \includegraphics[width=\linewidth]{fig/hirahranetwork.png}
-  \caption{本研究が基礎とするHiraharaらのネットワーク構成
-  （Hiraharaら\cite{hiraharaCloudFreeSeaSurfaceTemperatureImage2022}を基に著者作成）．}
-  \label{fig:hirahara-network}
-\end{figure}
 
 Hiraharaらの手法\cite{hiraharaCloudFreeSeaSurfaceTemperatureImage2022}は，短期平均SST画像を推定するAverage-estimation Networkと，SSTアノマリーの欠損を復元するAnomaly Inpainting Networkの二段階で構成される．
 Average-estimation Networkでは，時系列SST画像と長期平均SST画像から，雲による欠損を含まない短期平均SST画像を推定する．

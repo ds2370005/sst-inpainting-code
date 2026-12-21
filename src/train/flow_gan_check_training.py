@@ -85,7 +85,8 @@ def previews(out,epoch,model,disc,raft,root,records,ids,device,mode):
             np.savez_compressed(folder/f'sample_{number:02d}.npz',**arrays)
             missing=~b['mask'].bool()
             reports.append(dict(path=record['path'],target_time=record['target_time'],origin=record['origin'],
-                                raw_observed_mae_c=float((refined-b['observed']).abs()[b['mask'].bool()].mean()),
+                                refined_observed_mae_c=float((result-b['observed']).abs()[~missing].mean()),
+                                observed_correction_rms_c=float(correction[~missing].square().mean().sqrt()),
                                 cloud_correction_rms_c=float(correction[missing].square().mean().sqrt()),
                                 scope='training_diagnostic_no_cloud_ground_truth'))
     write_json(folder/'samples.json',reports);model.train()
