@@ -98,7 +98,7 @@ def train_check(config,device,resume=False):
     manifest=validate_cache(config)
     records=manifest['stage1'];real_records=manifest['real']
     # 学習設定と参照キャッシュの一覧を固定し、異なる実験への途中再開を防ぐ。
-    identity=dict(version="full_field_gate_v1",cache_manifest_hash=fingerprint(manifest),training=settings,flow=config['flow'])
+    identity=dict(version="full_field_gate_reflect_v2",cache_manifest_hash=fingerprint(manifest),training=settings,flow=config['flow'])
     checkpoint=out/'latest.pth'
     if out.exists():
         if not resume:raise FileExistsError(f'出力先が存在します。再開には--resume: {out}')

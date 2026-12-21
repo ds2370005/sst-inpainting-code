@@ -5,7 +5,7 @@ paths:
   base_checkpoint: outputs/main_training_baseline_epoch20_001/checkpoints/anomaly/latest.pth
   raft_checkpoint: weights/raft/raft-chairs.pth
   cache_dir: /data2/itoh/datas/flow_gan_check_epoch10_001
-  run_dir: outputs/flow_gan_gate_epoch10_001
+  run_dir: outputs/flow_gan_reflect_epoch10_001
 sampling:
   satellite_months: ['2025-04', '2025-05', '2025-06', '2026-04', '2026-05', '2026-06']
   real_months: ['2025-04', '2025-05', '2025-06']

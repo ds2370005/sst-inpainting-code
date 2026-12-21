@@ -1,5 +1,15 @@
 # 第2段階フローGAN：10エポックの実装確認学習
 
+## 反射パディングの比較実験
+
+Refinerの畳み込み3層だけを反射パディングに変更しました。前回の768件を使う場合は以下を実行します。
+
+```bash
+python3 -u -m src.train.run_flow_gan_check --phase train --same-as outputs/flow_gan_gate_epoch10_001
+```
+
+比較元の記録とキャッシュが一致する場合のみ、新規の第2段階を10エポック学習します。中断時は同じコマンドに `--resume` を追加します。以下の一括実行例は新規キャッシュ作成用です。
+
 ## 今回実装した内容
 
 第1段階（9時刻の平均＋最近傍補間＋既存アノマリーGAN）は変更せず固定します。後段のRefinerとFlow識別器だけを学習します。自然な雲欠損を持つ実観測ひまわりを使用し、人工雲・JCOPEの正解水温を衛星入力へ混ぜません。
@@ -67,14 +77,14 @@ python3 -u -m src.train.run_flow_gan_check
 ```bash
 mkdir -p logs
 nohup python3 -u -m src.train.run_flow_gan_check \
-  > logs/flow_gan_gate_epoch10_001.log 2>&1 < /dev/null &
+  > logs/flow_gan_reflect_epoch10_001.log 2>&1 < /dev/null &
 echo "実行PID: $!"
 ```
 
 進捗：
 
 ```bash
-tail -f logs/flow_gan_gate_epoch10_001.log
+tail -f logs/flow_gan_reflect_epoch10_001.log
 ```
 
 衛星の月別採用数、JCOPEの採用数、学習の `epoch` と `batch`、各損失を出力します。進捗表示間隔は既定25更新です。
@@ -82,7 +92,7 @@ tail -f logs/flow_gan_gate_epoch10_001.log
 ## 保存先と再開
 
 - キャッシュ：`/data2/itoh/datas/flow_gan_check_epoch10_001/`
-- 実行結果：プロジェクト内の `outputs/flow_gan_gate_epoch10_001/`
+- 実行結果：プロジェクト内の `outputs/flow_gan_reflect_epoch10_001/`
 - 実行設定：`config_flow_gan_check.yaml`。相対パスはプロジェクト直下基準。
 
 既存フォルダへの新規実行は拒否します。途中で停止した場合は、同じ設定で次を実行します。

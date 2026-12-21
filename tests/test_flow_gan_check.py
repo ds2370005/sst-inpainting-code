@@ -217,3 +217,25 @@ def test_interrupted_epoch_resume_matches_uninterrupted(cached,monkeypatch):
     assert resumed['epoch']==2
     for key in ('refiner','discriminator'):
         assert all(torch.equal(full[key][name],resumed[key][name]) for name in full[key])
+
+
+def test_same_as_rejects_replaced_samples(tmp_path, monkeypatch):
+    import sys
+    from src.train import run_flow_gan_check as runner
+    from src.train.flow_gan_check_data import fingerprint
+    old = tmp_path/'old'/'adv_fm'
+    old.mkdir(parents=True)
+    cache = tmp_path/'cache'
+    cache.mkdir()
+    manifest = {'stage1': list(range(768))}
+    (old/'experiment.json').write_text(json.dumps({'identity': {'cache_manifest_hash': fingerprint(manifest)}}))
+    monkeypatch.setattr(sys, 'argv', ['check', '--phase', 'train', '--same-as', str(old.parent), '--cache-dir', str(cache)])
+    calls = []
+    monkeypatch.setattr(runner, 'run', lambda *args: calls.append(args))
+    (cache/'manifest.json').write_text(json.dumps(manifest))
+    runner.main()
+    manifest['stage1'][0] = 999
+    (cache/'manifest.json').write_text(json.dumps(manifest))
+    with pytest.raises(SystemExit):
+        runner.main()
+    assert len(calls) == 1

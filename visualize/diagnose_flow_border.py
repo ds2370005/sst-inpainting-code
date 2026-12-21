@@ -13,11 +13,11 @@ from src.models.flow_features import DifferentiableFrozenRAFT, flow_features
 from src.models.local_refiner import FlowGANRefiner
 
 
-def reflection(model):
+def reflection(model, mode="reflect"):
     other = copy.deepcopy(model)
     for layer in other.modules():
         if isinstance(layer, torch.nn.Conv2d):
-            layer.padding_mode = 'reflect'
+            layer.padding_mode = mode
     return other
 
 
@@ -43,7 +43,8 @@ def raft_features(raft, images, pad):
 
 def compare(model, disc, images, features, padded):
     _, original, gate = model(images, features, disc)
-    mirror = reflection(model)
+    reflected = model.net[0].padding_mode == 'reflect'
+    mirror = reflection(model, 'zeros' if reflected else 'reflect')
     # ゲートとCNN入力を別々に置換し、両経路を区別する。
     def fixed(net, inputs):
         return net(images, inputs, None)[1] * gate
@@ -52,7 +53,7 @@ def compare(model, disc, images, features, padded):
     mean = F.avg_pool2d(F.pad(proposal, (4,) * 4, mode='reflect'), 9, 1)
     return {
         'baseline': original,
-        'cnn_reflect': fixed(mirror, features),
+        ('cnn_zero' if reflected else 'cnn_reflect'): fixed(mirror, features),
         'mean_reflect': gate * model.max_correction * (proposal - mean).tanh(),
         'disc_reflect': model(images, features, reflection(disc))[1],
         'uniform_gate': model(images, features, None)[1] * gate.mean(),
@@ -89,6 +90,9 @@ def run(args):
     root = args.run_dir / 'adv_fm'
     state = torch.load(root/'latest.pth', map_location='cpu', weights_only=True)
     model, disc = FlowGANRefiner(), FlowDiscriminator()
+    # 畳み込みの境界設定は重みに含まれないため、旧実験はゼロ埋めで復元する。
+    if state['identity']['version'] == 'full_field_gate_v1':
+        model = reflection(model, 'zeros')
     for net, key in [(model, 'refiner'), (disc, 'discriminator')]:
         net.load_state_dict(state[key])
         net.to(args.device).eval()
@@ -117,7 +121,7 @@ def run(args):
             zeros = images.new_zeros((1, 6, *images.shape[-2:]))
             maps = {'baseline': saved}
             for kind, x in [('repeat', images), ('constant', torch.full_like(images, 15))]:
-                for mode, net in [('zero_pad', model), ('reflect', reflection(model))]:
+                for mode, net in [('zero_pad', reflection(model, 'zeros')), ('reflect', reflection(model))]:
                     maps[kind+'_'+mode] = net(x, zeros, None)[1] * gate
                     maps[kind+'_'+mode+'_flat'] = net(x, zeros, None)[1] * gate.mean()
             maps['baseline_flat'] = saved / gate.clamp_min(1e-7) * gate.mean()

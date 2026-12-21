@@ -17,6 +17,17 @@ def test_features_zero_and_translation():
     assert torch.allclose(flow_features(f)[:,2],torch.full((1,16,16),8**.5/32))
 
 
+def test_refiner_constant_field_has_no_border_correction():
+    model = FlowGANRefiner()
+    with torch.no_grad():
+        for layer in model.net[::2]:
+            layer.weight.fill_(0.01)
+            layer.bias.zero_()
+    images = torch.full((1, 3, 32, 32), 15.)
+    _, correction, _ = model(images, torch.zeros(1, 6, 32, 32), None)
+    assert correction.abs().max() < 1e-5
+
+
 def test_full_field_gate_and_local_detail():
     model=FlowGANRefiner()
     restored=torch.full((1,3,32,32),15.)

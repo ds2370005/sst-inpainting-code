@@ -86,9 +86,20 @@ def main():
     p.add_argument('--compare',action='store_true',help='同一キャッシュで3条件をそれぞれ10エポック実行')
     p.add_argument('--resume',action='store_true',help='キャッシュと最後の完了エポックから再開')
     p.add_argument('--phase',choices=['all','prepare','train'],default='all')
+    p.add_argument('--same-as',type=Path,help='比較元の実験と同じ768件のキャッシュで学習する')
     a=p.parse_args()
     if a.compare and a.phase!='all':p.error('--compareは一括実行時に指定してください')
     config=load_settings(a.config,a.run_dir,a.cache_dir,a.mode)
+    if a.same_as:
+        from src.train.flow_gan_check_data import fingerprint
+        if a.phase != 'train':
+            p.error('--same-as は既存キャッシュ専用です。--phase train を指定してください')
+        previous=json.loads((a.same_as/'adv_fm/experiment.json').read_text())
+        manifest=json.loads((Path(config['paths']['cache_dir'])/'manifest.json').read_text())
+        if (len(manifest['stage1']) != 768 or
+                fingerprint(manifest) != previous['identity']['cache_manifest_hash']):
+            p.error('前回の768件とキャッシュが一致しません')
+        print('前回と同一の768件を確認しました',flush=True)
     run(config,a.config,a.device,a.phase,a.resume,a.compare)
 
 

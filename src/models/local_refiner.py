@@ -8,10 +8,10 @@ class FlowGANRefiner(nn.Module):
     def __init__(self, max_correction=2.0):
         super().__init__()
         self.max_correction = max_correction
-        # 復元3枚・前向きフロー特徴2組・の計9ch。
-        self.net = nn.Sequential(nn.Conv2d(9, 32, 3, padding=1), nn.ReLU(),
-                                 nn.Conv2d(32, 32, 3, padding=1), nn.ReLU(),
-                                 nn.Conv2d(32, 1, 3, padding=1))
+        # 復元3枚・前向きフロー特徴2組の計9ch。
+        self.net = nn.Sequential(nn.Conv2d(9, 32, 3, padding=1, padding_mode="reflect"), nn.ReLU(),
+                                 nn.Conv2d(32, 32, 3, padding=1, padding_mode="reflect"), nn.ReLU(),
+                                 nn.Conv2d(32, 1, 3, padding=1, padding_mode="reflect"))
         nn.init.zeros_(self.net[-1].weight)
         nn.init.zeros_(self.net[-1].bias)
 
