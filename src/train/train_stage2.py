@@ -122,14 +122,13 @@ def precompute(a):
     print(json.dumps(signature, ensure_ascii=False, indent=2), flush=True)
 
 
-def draw(path, base, refined, delta, logits):
+def draw(path, base, refined, delta, gate):
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
-    score = F.interpolate(logits.sigmoid(), size=base.shape[-2:], mode='bilinear', align_corners=False)
     fig, axes = plt.subplots(1,4,figsize=(14,4))
-    for ax, im, title, bounds in zip(axes,[base,refined,delta,1-score],
-            ['Stage 1','Refined SST','Correction (C)','Low realism score (not physical error)'],
+    for ax, im, title, bounds in zip(axes,[base,refined,delta,gate],
+            ['Stage 1','Refined SST','Correction (C)','Applied flow gate'],
             [(0,35),(0,35),(-2,2),(0,1)]):
         m=ax.imshow(im.detach().cpu().numpy()[0,0],vmin=bounds[0],vmax=bounds[1],cmap='coolwarm')
         ax.set_title(title,fontsize=9);fig.colorbar(m,ax=ax)
@@ -189,7 +188,7 @@ def train(a):
             pair=int(rng.integers(2))
             og.zero_grad(set_to_none=True)
             with timed(timing,'refiner_forward',a.device):
-                raw,refined,delta=refiner(b['restored'],b['features'],b['observed'],b['mask'])
+                refined,delta,gate=refiner(b['restored'],b['features'],disc)
             with timed(timing,'refined_raft_forward',a.device):
                 first,second=(b['restored'][:,:1],refined) if pair==0 else (refined,b['restored'][:,2:3])
                 fake=flow_features(raft(first,second))
@@ -200,7 +199,7 @@ def train(a):
             disc.requires_grad_(False)
             with timed(timing,'generator_losses',a.device):
                 logits=disc(fake);adv=F.softplus(-logits).mean()
-                rec=((raw-b['observed']).abs()*b['mask']).sum()/b['mask'].sum()
+                rec=((refined-b['observed']).abs()*b['mask']).sum()/b['mask'].sum()
                 residual=delta.square().mean()
                 loss=a.lambda_flow*adv+a.lambda_rec*rec+a.lambda_residual*residual
             grad_norm=None
@@ -229,12 +228,11 @@ def train(a):
             print(json.dumps(row,ensure_ascii=False),flush=True)
             with (out/'training.jsonl').open('a') as f:f.write(json.dumps(row)+'\n')
         with torch.no_grad(), timed(times,'visualization_and_final_inference',a.device):
-            _,result,correction=refiner(b['restored'],b['features'],b['observed'],b['mask'])
-            first,second=(b['restored'][:,:1],result) if pair==0 else (result,b['restored'][:,2:3])
-            final_logits=disc(flow_features(raft(first,second)))
-            draw(out/f'epoch_{epoch+1:03d}.png',b['restored'][:,1:2],result,correction*(1-b['mask']),final_logits)
+            result,correction,gate=refiner(b['restored'],b['features'],disc)
+            draw(out/f'epoch_{epoch+1:03d}.png',b['restored'][:,1:2],result,correction,gate)
             np.savez_compressed(out/'preview.npz',base=b['restored'][0,1:2].cpu().numpy(),
-                                refined=result[0].cpu().numpy(),score=final_logits.sigmoid()[0].cpu().numpy())
+                                refined=result[0].cpu().numpy(),gate=gate[0].cpu().numpy(),
+                                correction=correction[0].cpu().numpy())
         torch.save(dict(refiner=refiner.state_dict(),discriminator=disc.state_dict(),signature=signature,
                         base_sha256=next(iter(base_hashes)),settings=vars(a),epoch=epoch+1),out/'latest.pth')
     report=dict(status='smoke_passed' if a.smoke else 'complete',scope='training_diagnostic_not_accuracy_evaluation',

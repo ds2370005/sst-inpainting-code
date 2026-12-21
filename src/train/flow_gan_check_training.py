@@ -61,17 +61,12 @@ def previews(out,epoch,model,disc,raft,root,records,ids,device,mode):
     with torch.no_grad():
         for number,index in enumerate(ids):
             record=records[index];b=batch_from_record(root,record,device)
-            raw,result,delta=model(b['restored'],b['features'],b['observed'],b['mask'])
-            # 観測値の合成条件をそろえ、合成による変化をCNNの効果と取り違えない。
-            base=torch.where(b['mask'].bool(),b['observed'],b['restored'][:,1:2])
-            correction=result-base
-            score=None
-            if raft is not None:
-                logits=disc(corrected_flow(raft,b,result,0))
-                score=1-F.interpolate(logits.sigmoid(),size=result.shape[-2:],mode='bilinear',align_corners=False)
+            result,correction,gate=model(b['restored'],b['features'],disc if raft is not None else None)
+            base=b['restored'][:,1:2]
+            score=gate if raft is not None else None
             values=[b['observed'],base,result,correction,b['mask'],score]
-            titles=['Observed SST','Stage 1 + observed copy','Refined SST','Applied correction (C)',
-                    'Observed mask','Low realism (not physical error)' if score is not None else 'Flow discriminator disabled']
+            titles=['Observed SST','Stage 1','Refined SST','Applied correction (C)',
+                    'Observed mask','Applied flow gate' if score is not None else 'Flow discriminator disabled']
             fig,axes=plt.subplots(2,3,figsize=(14,8))
             for i,(ax,value,title) in enumerate(zip(axes.flat,values,titles)):
                 ax.set_title(title,fontsize=10)
@@ -86,11 +81,11 @@ def previews(out,epoch,model,disc,raft,root,records,ids,device,mode):
             arrays=dict(base=base[0].cpu().numpy(),stage1_raw=b['restored'][0,1:2].cpu().numpy(),
                         refined=result[0].cpu().numpy(),correction=correction[0].cpu().numpy(),
                         observed=b['observed'][0].cpu().numpy(),mask=b['mask'][0].cpu().numpy())
-            if score is not None:arrays['low_realism']=score[0].cpu().numpy()
+            arrays['gate']=gate[0].cpu().numpy()
             np.savez_compressed(folder/f'sample_{number:02d}.npz',**arrays)
             missing=~b['mask'].bool()
             reports.append(dict(path=record['path'],target_time=record['target_time'],origin=record['origin'],
-                                raw_observed_mae_c=float((raw-b['observed']).abs()[b['mask'].bool()].mean()),
+                                raw_observed_mae_c=float((refined-b['observed']).abs()[b['mask'].bool()].mean()),
                                 cloud_correction_rms_c=float(correction[missing].square().mean().sqrt()),
                                 scope='training_diagnostic_no_cloud_ground_truth'))
     write_json(folder/'samples.json',reports);model.train()
@@ -102,7 +97,7 @@ def train_check(config,device,resume=False):
     manifest=validate_cache(config)
     records=manifest['stage1'];real_records=manifest['real']
     # 学習設定と参照キャッシュの一覧を固定し、異なる実験への途中再開を防ぐ。
-    identity=dict(cache_manifest_hash=fingerprint(manifest),training=settings,flow=config['flow'])
+    identity=dict(version="full_field_gate_v1",cache_manifest_hash=fingerprint(manifest),training=settings,flow=config['flow'])
     checkpoint=out/'latest.pth'
     if out.exists():
         if not resume:raise FileExistsError(f'出力先が存在します。再開には--resume: {out}')
@@ -148,7 +143,7 @@ def train_check(config,device,resume=False):
                         real=torch.cat([tensor(load(root/real_records[i]['path'])[1]['features'],device) for i in real_ids])
                 og.zero_grad(set_to_none=True)
                 with timed(timing,'refiner_forward',device):
-                    raw,refined,delta=refiner(b['restored'],b['features'],b['observed'],b['mask'])
+                    refined,delta,gate=refiner(b['restored'],b['features'],disc if use_flow else None)
                 adv=fm=delta.sum()*0;ld=delta.detach().sum()*0
                 if use_flow:
                     with timed(timing,'refined_raft_forward',device):fake=corrected_flow(raft,b,refined,pair)
@@ -166,7 +161,7 @@ def train_check(config,device,resume=False):
                             with torch.no_grad():_,real_features=disc.forward_with_features(real)
                             fm=feature_matching_loss(fake_features,real_features)
                 with timed(timing,'reconstruction_losses',device):
-                    rec=((raw-b['observed']).abs()*b['mask']).sum()/b['mask'].sum()
+                    rec=((refined-b['observed']).abs()*b['mask']).sum()/b['mask'].sum()
                     residual=delta.square().mean()
                     loss=weights['rec']*rec+weights['flow']*adv+weights['fm']*fm+weights['residual']*residual
                 if not torch.isfinite(loss):raise RuntimeError('生成器損失が非有限です')

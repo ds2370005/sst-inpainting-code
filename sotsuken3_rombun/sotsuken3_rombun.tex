@@ -6,268 +6,187 @@
   fontsize=10pt,
 ]{jlreq}
 \usepackage{sotsuken3}
+\usepackage{xcolor}
+\usepackage[numbers,sort&compress]{natbib}
 
-\title{あいうえおかきくけこさしすせそに関する\\たちつてとなにぬねの} % 題目
-\author{成蹊　太郎} % 著者
-\shozoku{ほげほげ研究室} % 所属研究室
-\id{01234567} % 学籍番号
-\date{2027年1月99日} % 提出日
+\title{オプティカルフローを用いた時系列海面水温画像の欠損補完} % 題目
+\author{伊藤　宗真} % 著者
+\shozoku{パターン認識研究室} % 所属研究室
+\id{2370005} % 学籍番号
+\date{2026年12月24日} % 提出日
 
 % 他からの参照がない数式の式番号を消したい場合は次行のコメントを外す．
 \mathtoolsset{showonlyrefs}
 
 % パッケージの読み込み，独自コマンドの定義などはここに書いてください．
-% \usepackage{tikz}
+% \usepackage{tikz}LaTeX Workshop: Build with recipe
 
 \begin{document}
 \maketitlepage
-\maketoc
 
-\textcolor{red}{\textsf{%
-  下記は卒業論文のサンプルです．
-  \LaTeX における
-  節（sectionなど）の作り方，
-  図表の載せ方，
-  参考文献の入れ方，
-  数式の書き方などの参考にしてください．
-  内容に意味はありません．}}
+\section｛概要｝
+衛星観測により得られる海面水温(SST)画像には、雲の影響による欠損が生じることがある．この欠損を補完する際，渦巻き状の水温分布や水温前線などの空間構造が再現されない問題がある．本研究では，異なる時刻に観測されたSST画像を利用し，オプティカルフローを用いて構造を維持しつつ欠損域を復元する手法を検討した．提案手法では、先行研究のインペインティング手法を用いて補完した雲なしのSST画像と，海洋シミュレーションで算出したSST画像それぞれからオプティカルフローを算出し，これらを考慮したGANを用いて，空間構造を再現したSST画像を再構成する．
 
-\section{はじめに}
+\section{研究背景}
+海面水温（Sea Surface Temperature: SST）は，気象・海洋現象の解析や漁業資源の管理など，さまざまな分野で利用されている．
+広範囲のSSTを継続的に把握する手段として，人工衛星に搭載された赤外線センサによる観測が行われている．衛星観測では，船舶やブイによる観測と比較して，広い海域のSSTを画像として取得できるという利点がある．
 
-はじめにはイントロでありintroductionである．
-緒言ということもある．
-ここを書くのが最も大変であり，頑張って書いていないと読者の読む気が失せるらしい．
-図\ref{fig:論文を読む猫}のように猫でも読めるくらい平易に書かないといけないらしい．
-周辺分野の説明なども参考文献付きで必要らしい\cite{緒言(1989)}．
+一方，赤外線センサは雲を透過できないため，雲に覆われた海域のSSTを観測できず，SST画像には欠損が生じる．図1に実際に人工衛星ひまわり8号・9号にて観測された海面水温画像を示す．
+"ここに海面水温図"
+灰色に示された領域は陸地，白色で示された領域は雲による欠損領域，カラーで表示された領域は観測された海面水温をそれぞれ表しており，白色で示される欠損領域が広範囲で観測されていることがわかる．
+また，衛星観測には空間分解能と観測頻度の間にトレードオフがある．例えば，静止気象衛星ひまわり8号・9号は高頻度の観測が可能である一方，準回帰軌道衛星しきさい（GCOM-C）と比較して空間分解能が低い．
+したがって，雲による欠損を含まず，高い空間分解能と時間分解能を併せ持つSST画像を継続的に取得することは困難である．
 
-\begin{figure}[ht]
+この問題に対し，深層学習による画像インペインティングを利用して，衛星から取得したSST画像の欠損領域を復元する手法が研究されている．
+
+Hiraharaら\cite{hiraharaCloudFreeSeaSurfaceTemperatureImage2022}は，欠損領域のSSTを直接推定する場合に復元が不安定になる問題に対し，短期平均SSTと観測時刻のSSTとの差であるSSTアノマリーを復元するAnomaly Inpainting Networkを提案した．
+また，佐藤\cite{satoTimeSeriesSeaSurfaceTemperatureSuperResolution2022}は，衛星観測における空間分解能と観測頻度のトレードオフに対し，高空間分解能・低頻度のSST画像と低空間分解能・高頻度のSST画像を用いて，欠損補完と超解像を同時に行う手法を提案した．
+
+
+このように，従来手法では，平均SSTや過去に観測された複数枚のSST画像を利用することで，時間方向の情報を欠損補完に導入している．しかし，海流や渦などによって生じる局所的な空間特徴が，時間経過によってどう変化し，移動するかは考慮されていない．
+そのため，過去のSST画像を利用して欠損補完を行う際に，渦に対応する水温分布の形状や水温境界などを適切に復元できない可能性がある．
+
+特に沿岸部では，海流や渦に伴う水温分布の変化が，養殖環境の把握や漁場の推定において重要な情報となる．海流や渦は海洋物理現象であり，SST画像上では，これらに伴う水温分布の形状や水温境界として捉えられる．本稿では，このような画像上の形状や境界を局所的な空間特徴と呼ぶ．養殖用途では，広域的な水温分布だけでなく，沿岸域の局所的な空間特徴を捉えられる高空間分解能のSST画像が求められる．
+したがって，SST画像の欠損補完においても，単に欠損領域上の推定水温と実際の水温との差を最小化するだけではなく，局所的な空間特徴を考慮し，その形状や位置を保持する必要がある．
+
+\section{研究目的}
+本研究の目的は，沿岸部の養殖業や漁業における利用を想定し，海洋物理現象に伴う局所的な空間特徴の形状や位置の継続性を考慮した，高空間分解能SST画像の欠損補完手法を構築することである．
+
+具体的には，オプティカルフロー推定手法であるRAFTを用いて，近傍時刻から対象時刻への画素の移動を推定する．
+推定したオプティカルフローに基づくPixel Propagationによって，近傍時刻の観測情報を対象時刻の対応位置へ伝播させ，局所的な空間特徴の継続性を保持したSST画像の復元を目指す．
+
+また，従来手法との比較を通じて，SST画像の欠損補完にRAFTを導入することの有効性を，水温値の復元精度および局所的な空間特徴の保持という観点から検証する．
+
+\section{関連研究}
+SST画像の復元においてはGANとインペインティングが大きな役割を果たしている．そこで本節では，GANとインペインティングを組み合わせた研究を概観する．
+\subsection{GANを用いたSST画像の欠損補完}
+
+Pathakら\cite{pathakContextEncodersFeature2016}は，再構成損失と敵対的損失を組み合わせたContext Encodersを提案し，GANを用いた学習型インペインティングの基礎を築いた．再構成損失によって欠損領域と周辺領域との整合性を保ち，敵対的損失によって鮮明な画像の生成を促している．
+
+Hiraharaら\cite{hiraharaDenoisingInpaintingSea2020}は，この枠組みを衛星SST画像へ応用し，物理モデルに基づくデータ同化画像を識別器の正例として用いるAdversarial Physical Model Lossを提案した．これにより，衛星観測に含まれるノイズの再現を抑えながら，物理的に妥当なSST分布を生成することを可能にした．
+
+さらにHiraharaら\cite{hiraharaCloudFreeSeaSurfaceTemperatureImage2022}は，短期平均SSTと観測時刻のSSTとの差であるSSTアノマリーを復元するAnomaly Inpainting Networkを提案した．SSTそのものではなく，変動範囲が比較的小さいSSTアノマリーを推定することで，広範囲に欠損が存在する場合にも安定した復元を可能にしている．本研究では，同手法のAnomaly Inpainting Networkを基礎とする．一方，同手法は時系列SST画像を使用するものの，異なる時刻の画像間における局所的な空間特徴の移動を明示的には推定していない．
+
+\subsection{時系列SST画像の復元}
+
+佐藤\cite{satoTimeSeriesSeaSurfaceTemperatureSuperResolution2022}は，欠損を含む高空間分解能・低頻度のSST画像と，欠損を含む低空間分解能・高頻度のSST画像から，欠損のない高空間分解能・高頻度の時系列SST画像を生成する手法を提案した．
+同手法では，ピクセル単位のディスクリミネータによって欠損領域の局所的なSST分布を評価するとともに，時空間ディスクリミネータによって生成画像の時間方向の整合性を評価している．
+
+しかし，時空間ディスクリミネータは時系列全体の水温変化が自然であるかを学習するものであり，異なる時刻の画像間における画素の移動や対応関係を明示的に推定するものではない．
+
+\subsection{オプティカルフローを用いた時系列画像の欠損補完}
+
+オプティカルフローとは，連続する画像間における各画素の見かけの移動を，水平方向と垂直方向のベクトルとして表したものである．Teedら\cite{teedRAFTRecurrentAllPairs2020a}が提案したRAFTは，二つの画像の全画素間の相関情報を利用し，オプティカルフローを反復的に更新する手法である．RAFTは大小の移動を高い精度で推定できることから，本研究ではSST画像間のオプティカルフロー推定に使用する．
+
+Xuら\cite{xuDeepFlowGuidedVideo2019}は，オプティカルフローに沿って既知画素を別時刻の欠損領域へ伝播させるPixel Propagationを用いた動画インペインティング手法を提案した．この研究は，別時刻で観測された画素を利用することで，時系列画像の空間的・時間的な整合性を保持できることを示している．
+
+\subsection{本研究の位置付け}
+
+Hiraharaらの手法\cite{hiraharaCloudFreeSeaSurfaceTemperatureImage2022}および佐藤の手法\cite{satoTimeSeriesSeaSurfaceTemperatureSuperResolution2022}が時系列SST画像から時間方向の特徴を学習するのに対し，本研究では画像間における画素の移動を明示的に推定し，別時刻の観測情報を対応位置へ伝播させる．この点が既存のSST画像欠損補完手法との主な相違点である．
+
+
+\section{使用データセット}
+
+本研究では，複数の衛星観測データとシミュレーションデータを用いて，学習および評価に使用するデータセットを作成する予定である．
+対象期間は2025年1月1日から2026年5月31日までとし，評価対象海域は千葉県房総半島周辺の沿岸域とする．
+評価対象海域を図\ref{fig:target-area}に示す．図中の青枠内を評価の対象範囲とする．
+
+\begin{figure}[htbp]
   \centering
-  \includegraphics[scale=0.60]{fig/neko.png}
-  \caption{論文を読む猫．}
-  \label{fig:論文を読む猫}
+  \includegraphics[width=0.4\linewidth]{fig/対象地図.png}
+  \caption{評価対象とする千葉県房総半島周辺の海域（青枠内）．}
+  \label{fig:target-area}
 \end{figure}
 
-ああああああああああああああああああああああああああああああああ，
-ああああああああああああああああああああああああああああああああいうえお．
+衛星観測データには，準回帰軌道衛星しきさい（GCOM-C）による空間分解能250~mのLevel~2 SSTプロダクト\cite{japanaerospaceexplorationagencyjaxaGCOMCSGLIL22018}と，静止気象衛星ひまわり8号・9号による空間分解能2kmのLevel~2 SSTプロダクト\cite{kuriharaSeaSurfaceTemperature2016}を使用する．
+GCOM-Cの観測データを高空間分解能のSST画像，ひまわり8号・9号の観測データを高頻度の時系列SST画像として利用する．
 
-\section{ほげほげほげら}
+GCOM-Cとひまわり8号・9号によって，ほぼ同時刻に同一海域を観測したSST画像の例を図\ref{fig:sst-images-japan}に示す．
+図中の白色領域は，主に雲の影響によってSSTを取得できなかった欠損領域を表す．
+図\ref{fig:sst-images-japan}（a）のGCOM-C画像では，（b）のひまわり8号・9号画像よりも水温分布の細かな空間特徴を確認できる一方，両画像では観測範囲および欠損領域の分布が異なる．
+本研究では，このような両衛星の観測特性の違いを踏まえ，高空間分解能のGCOM-C画像と高頻度に取得できるひまわり画像を組み合わせて利用する．
 
-あいうえお，
-かきくけこ，
-さしすせそ，
-たちつてと，
-なにぬねの．
-はひふへほ，
-まみむめも，
-やゆよ，
-らりるれろ，
-わをん．
-いろはにほへとちりぬるを，
-わかよたれそつねならむ，
-うゐのおくやまけふこえて，
-あさきゆめみしゑひもせす．
-改段落は空白行で．
-
-次は箇条書きの例である．
-\begin{itemize}
-  \item
-  生麦，生米，生卵
-  \item
-  隣の客はよく柿食う客だ
-  \item
-  坊主が屏風に上手に坊主の絵を描いた
-\end{itemize}
-次は箇条書き（番号付き）の例である．
-\begin{enumerate}[(i) ]
-  \item
-  生麦，生米，生卵
-  \item
-  隣の客はよく柿食う客だ
-  \item
-  坊主が屏風に上手に坊主の絵を描いた
-\end{enumerate}
-番号の体裁はいろいろである．
-\begin{enumerate}[1. ]
-  \item
-  生麦，生米，生卵
-  \item
-  隣の客はよく柿食う客だ
-  \item
-  坊主が屏風に上手に坊主の絵を描いた
-\end{enumerate}
-こんなのもある．
-\begin{enumerate}[a) ]
-  \item
-  生麦，生米，生卵
-  \item
-  隣の客はよく柿食う客だ
-  \item
-  坊主が屏風に上手に坊主の絵を描いた
-\end{enumerate}
-
-\subsection{ジュゲムの寿命}
-
-寿限無・寿限無，
-五劫の擦り切れ，
-海砂利水魚の水行末・雲来末・風来末，
-食う寝る処に住む処， 
-藪ら柑子の藪柑子，
-パイポ・パイポ，パイポのシューリンガン，
-シューリンガンのグーリンダイ， 
-グーリンダイのポンポコピーのポンポコナーの長久命の長助．
-図\ref{fig:ほげほげ}はジュゲムの例である．
-
-\begin{figure}
+\begin{figure}[tb]
   \centering
-  \includegraphics[scale=0.20]{fig/jugemu.pdf}
-  \caption{ジュゲムの例．}
-  \label{fig:ほげほげ}
+  \includegraphics[width=\linewidth]{fig/sst_images_japan.png}
+  \caption{GCOM-Cとひまわり8号・9号による日本周辺のSST観測例．
+  （a）GCOM-C（2026年7月11日01:54 UTC），
+  （b）ひまわり8号・9号（2026年7月11日01:50 UTC）．}
+  \label{fig:sst-images-japan}
 \end{figure}
 
-ジュゲムの平均寿命$f_{\mathrm{J}}$について次の{\em Horafukiの公式}\cite{Horafuki(1994)}が知られている．
-\begin{align}\label{eq:ジュゲムの寿命}
-  f_{\mathrm{J}}(x,y) = e^x + e^{-y} + \frac{\log x}{\alpha \cos x + \beta \tan y} + \gamma \int_{x}^{y} \sin t \,dt
-\end{align}
-ただし$x,y$はジュゲムの巣穴の位置座標である．
-また$\alpha,\beta,\gamma$は定数である．
+また，前述の通り衛星観測データには雲による欠損が含まれており，欠損領域における真のSSTを直接得ることができないため，正解データには千葉県が保有するシミュレーションによって計算されたSSTデータを使用する予定である．使用するシミュレーションデータの種類および衛星観測データとの対応付け方法については，今後検討する．
 
-\subsection{粉物の摂取量}
+\section{オプティカルフローを用いた海面水温画像の欠損補完}
 
-吾輩は猫である．名前はまだ無い．
-どこで生れたかとんと見当がつかぬ．
-何でも薄暗いじめじめした所でニャーニャー泣いていた事だけは記憶している．
-吾輩はここで始めて人間というものを見た．
-しかもあとで聞くとそれは書生という人間中で一番獰悪な種族であったそうだ．
-{\em この書生というのは時々我々を捕えて煮て食う}という話である．
+本研究では，Hiraharaら\cite{hiraharaCloudFreeSeaSurfaceTemperatureImage2022}のAnomaly Inpainting Networkを基礎として，オプティカルフローに基づくPixel Propagationを生成器に導入する時系列SST画像の欠損補完手法を提案する．以下に，現時点で想定する提案手法の構成を示す．
 
-吾輩がある1年間に粉物を食べた回数を表\ref{tbl:吾輩と粉物}に示す．
-ただし粉物の定義は麦沢\cite{麦沢(2010)}およびPasta \cite{Pasta(1980)}に基づいている．
+\subsection{基礎とするネットワーク}
 
-\begin{table}
+本研究が基礎とするHiraharaらのネットワーク構成\cite{hiraharaCloudFreeSeaSurfaceTemperatureImage2022}を図\ref{fig:hirahara-network}に示す．
+
+\begin{figure}[tb]
   \centering
-  \caption{吾輩による粉物の摂取回数．}
-  \label{tbl:吾輩と粉物}
-  \begin{tabular}{c|rrrr}
-    & お好み焼き & たこ焼き & イカ焼き & その他 \\
-    \hline
-    春 & 45 & 33 & 2 & 8 \\
-    夏 & 32 & 18 & 19 & 1 \\
-    秋 & 33 & 20 & 11 & 0 \\
-    冬 & 15 & 102 & 1 & 7
-  \end{tabular}
-\end{table}
+  \includegraphics[width=\linewidth]{fig/hirahranetwork.png}
+  \caption{本研究が基礎とするHiraharaらのネットワーク構成
+  （Hiraharaら\cite{hiraharaCloudFreeSeaSurfaceTemperatureImage2022}を基に著者作成）．}
+  \label{fig:hirahara-network}
+\end{figure}
 
-\section{定理とか証明とか}
+Hiraharaらの手法\cite{hiraharaCloudFreeSeaSurfaceTemperatureImage2022}は，短期平均SST画像を推定するAverage-estimation Networkと，SSTアノマリーの欠損を復元するAnomaly Inpainting Networkの二段階で構成される．
+Average-estimation Networkでは，時系列SST画像と長期平均SST画像から，雲による欠損を含まない短期平均SST画像を推定する．
+続くAnomaly Inpainting Networkでは，対象時刻のSST画像と推定した短期平均SST画像との差から得られる，欠損を含むSSTアノマリーを復元する．最後に，復元したSSTアノマリーを短期平均SST画像に加算することで，対象時刻のSST画像を生成する．
 
-平方数の和の公式は有名である\cite{平方(2025)}．
-\begin{align}\label{eq:平方和の公式}
-  \sum_{k=1}^{n} k^2 = 1^2 + 2^2 + 3^2 + \cdots + n^2 = \frac{n(n+1)(2n+1)}{6}
-\end{align}
-公式の証明は付録\ref{sec:平方和の公式の証明}に置く．
+提案手法では，この二段階構成を維持したまま，Anomaly Inpainting Networkの生成器に対して，オプティカルフローに基づいて伝播された時系列情報を追加する．Average-estimation Networkおよび識別器の基本構成については，Hiraharaらの手法\cite{hiraharaCloudFreeSeaSurfaceTemperatureImage2022}から変更しない予定である．
 
-この公式を見ると，分数$n(n+1)(2n+1)/6$は実は割り切れて整数になることがわかる．
-例えば$n=2$のとき
-\begin{align}
-  \frac{2 \times 3 \times 5}{6} = \frac{30}{6} = 5
-\end{align}
-であり，$n=10$のとき
-\begin{align}
-  \frac{10 \times 11 \times 21}{6} = \frac{2310}{6} = 385
-\end{align}
-である．
-言い換えると公式\eqref{eq:平方和の公式}は次の定理を含んでいる．
 
-\begin{thm}
-  任意の自然数$n$に対して，
-  整数$n(n+1)(2n+1)$は$6$の倍数である．
-\end{thm}
+\subsection{RAFTによる画素の移動推定}
 
-\begin{proof}
-公式\eqref{eq:平方和の公式}は定理の証明に他ならないが，別の証明を考えてみる．
-定理の主張は次の{\em 4倍した}主張と同値である：
-任意の自然数$n$に対して，整数$(2n)(2n+1)(2n+2)$は$24$の倍数である．
-以下ではこの主張を証明する．
+対象時刻を$t$，その近傍時刻を$t'$とし，近傍時刻$t'$から対象時刻$t$へのオプティカルフローをRAFTによって推定する構成を想定している．
+ここで推定するオプティカルフローは，海水そのものの流速を直接表すものではなく，時系列SST画像間における画素の移動を表す．
 
-$n$を自然数とする．
-$2n$と$2n+2$は連続する2つの偶数であるから，一方は$2$の倍数であり他方は$4$の倍数である．
-したがって$(2n)(2n+2)$は$8$の倍数である．
-$2n$と$2n+1$と$2n+2$は連続する3つの整数であるから，どれかひとつは$3$の倍数である．
-以上より$(2n)(2n+1)(2n+2)$は$8$の倍数かつ$3$の倍数である．
-$8 = 2^3$と$3$は互いに素であるから，$(2n)(2n+1)(2n+2)$は$8 \times 3 = 24$の倍数でなければならない．
-\end{proof}
+RAFTのネットワーク構造は変更せず，推定されたオプティカルフローをPixel Propagationおよび生成器への入力情報として使用する予定である．
+これにより，単に同一座標の画素を時系列方向に参照するのではなく，局所的な空間特徴の移動先に対応する画素の情報を利用する．
 
-\section{まとめと今後の課題}
 
-あんなことやこんなことをした．
-そんなことやこんなこともした．
+\subsection{オプティカルフローに基づくPixel Propagation}
 
-あんなことやこんなことをするつもりである．
-そのためにはそんなことやこんなことを調査する必要がある．
+Pixel Propagationでは，近傍時刻において観測されているSSTアノマリーの画素を，RAFTによって推定されたオプティカルフローに沿って対象時刻の座標へ伝播させる．
+これにより，対象時刻では雲によって欠損している領域についても，近傍時刻の対応位置で観測されたSST情報を復元に利用できるようにする．
 
-\section*{謝辞}
+ただし，伝播元となる画素自体が雲によって欠損している場合や，画像の外部から移動してきた領域については，有効なSST情報を伝播できない．
+そこで，SSTアノマリーとともに各画素の観測状態を表す欠損マスクを伝播させ，伝播された画素が有効であるかを表す伝播マスクを生成する．
 
-あんなひとやこんなひとにありがとう．
-生成AIのだれだれさん，校正を手伝ってくれてありがとう．
 
-\begin{thebibliography}{99}
-  \bibitem{Horafuki(1994)}
-  O. Horafuki,
-  \textit{Lifespan of green turtles and black turtles},
-  Int. J. Hoge \textbf{35} (1994), 50--67.
-  \bibitem{Pasta(1980)}
-  N. L. Pasta,
-  All about Pasta and Pizza, third ed.,
-  Hungry Press, New York, 1980.
-  \bibitem{緒言(1989)}
-  緒はじめ，
-  緒言の書き方百選，
-  大阪出版，1989．
-  \bibitem{平方(2025)}
-  平方院数美，
-  二乗にまつわる公式とその工学的応用について，
-  日本平方学会論文誌\textbf{49}（2025），25--36．
-  \bibitem{麦沢(2010)}
-  麦沢麺吉，
-  麺と粉物への数理的アプローチ，
-  腹ぺこ書店，2010．
-\end{thebibliography}
+\subsection{生成器へのオプティカルフロー情報の導入}
 
-\textcolor{red}{\textsf{%
-    参考文献の書き方には様々な流儀があり分野により異なる場合が多いです．
-    詳しいことは指導教員などにお尋ねください．}}
+提案手法では，対象時刻の欠損を含むSSTアノマリーおよび欠損マスクに加えて，近傍時刻から伝播されたSSTアノマリー，伝播マスク，ならびにオプティカルフローを生成器へ入力する．
+これらの情報を入力チャネル方向に結合し，Anomaly Inpainting Networkの生成器によって欠損領域を復元する．
 
-\beginappendix
+この構成により，生成器は各位置に伝播された情報の有効性を学習し，近傍時刻に観測された局所的な空間特徴を利用して欠損領域を復元することが期待される．
 
-\textcolor{red}{\textsf{%
-    本文に含めない付録および生成AIの使用に関する説明はここに記載してください．
-    記載することがない場合は直前のコマンド\texttt{\textbackslash beginappendix}から削除してください．}}
-\section{平方和の公式の証明}
-\label{sec:平方和の公式の証明}
+初期段階では，HiraharaらのAnomaly Inpainting Network\cite{hiraharaCloudFreeSeaSurfaceTemperatureImage2022}で使用されている再構成損失と，Adversarial Physical Model Loss\cite{hiraharaDenoisingInpaintingSea2020}を引き続き使用し，識別器には変更を加えない方針とする．
+すなわち，本研究における主な変更点は，オプティカルフローに基づくPixel Propagationと，その結果を生成器の入力として利用する点である．
 
-公式\eqref{eq:平方和の公式}は，
-和公式
-\begin{align}\label{eq:和公式}
-  \sum_{k=1}^{n} k = \frac{n (n+1)}{2}, \qquad
-  \sum_{k=1}^{n} k (k+1) = \frac{n (n+1) (n+2)}{3}
-\end{align}
-から次のようにして導ける．
-\begin{align}
-  \sum_{k=1}^{n} k^2
-  & = \sum_{k=1}^{n} k (k+1) - \sum_{k=1}^{n} k \\[2\jot]
-  & = \frac{n (n+1) (n+2)}{3} - \frac{n (n+1)}{2} \\[2\jot]
-  & = \frac{n (n+1) (2n+1)}{6}
-\end{align}
-和公式\eqref{eq:和公式}の証明はどうするんだっけ？
+\section{まとめと今後の計画}
 
-\section*{生成AIの使用目的および方法}
+本研究では，沿岸域における海流や渦などの海洋物理現象に伴う局所的な空間特徴の移動を考慮し，その形状や位置を保持した高空間分解能SST画像の欠損補完を目的とする．
+SST画像の欠損補完に関する従来手法とオプティカルフロー推定手法について整理し，HiraharaらのAnomaly Inpainting Network\cite{hiraharaCloudFreeSeaSurfaceTemperatureImage2022}にRAFTによるオプティカルフローとPixel Propagationを導入する手法を検討した．
+提案手法では，近傍時刻で観測されたSST情報をオプティカルフローに沿って対象時刻へ伝播させ，伝播されたSSTアノマリー，伝播マスクおよびオプティカルフローを生成器の入力として利用する．
 
-図\ref{fig:論文を読む猫}の画像を作成するために生成AIを使用した．
-詳細は次の通りである．
-\begin{description}
-  \item[使用した生成AI]
-  Midjourney V8，2026年10月20日
-  \item[使用したプロンプト]
-  A black cat is reading a scientific paper.
-\end{description}
+現時点では，提案手法の全体構成と各処理の役割を整理した段階であり，ネットワークの実装および実験による有効性の検証には至っていない．
+今後は，まずGCOM-C，ひまわり8号・9号およびシミュレーションによるSSTデータを収集し，対象期間と海域の切り出し，時刻および空間解像度の対応付け，欠損マスクの作成など，学習と評価に必要なデータセットの整備を行う．
+また，提案手法との比較対象を用意するため，基礎とするHiraharaらの手法\cite{hiraharaCloudFreeSeaSurfaceTemperatureImage2022}を実装し，既存手法の再現を行う．
+
+次に，時系列SST画像へRAFTを適用し，推定されたオプティカルフローが局所的な空間特徴の移動を適切に捉えられるかを可視化して確認する．
+その後，推定したフローに基づくPixel Propagationと伝播マスクの生成処理を実装し，伝播情報をAnomaly Inpainting Networkの生成器へ入力できるようにネットワークを拡張する．
+特に，雲による欠損がフロー推定に与える影響や，伝播元となる観測画素が存在しない場合の扱いについて検討する．
+
+最終的には，作成したデータセットを用いて提案手法を学習し，従来手法との比較実験を行う．水温値の復元誤差に加えて，海洋物理現象に伴う局所的な空間特徴の形状や位置がどの程度保持されているかを定量的および定性的に評価する．
+また，Hiraharaらの手法\cite{hiraharaCloudFreeSeaSurfaceTemperatureImage2022}，オプティカルフローとPixel Propagationを追加した手法，さらに伝播マスクを追加した手法を比較し，各要素が復元結果に与える効果を検証することで，沿岸域のSST画像欠損補完に対する提案手法の有効性を明らかにする．
+
+\bibliography{bibtex.bib}
+\bibliographystyle{tipsj}
 
 \end{document}
+

@@ -35,13 +35,13 @@ JCOPEは6時間間隔の正時ペアから選び、両時刻とも欠損のな�
 
 保存する特徴は `[u, v, sqrt(u²+v²+1e-8)] / 32` の3chです。32は正規化係数であり、32画素で打ち切る制限ではありません。発散・渦度・TV損失は追加していません。
 
-第1段階の復元3枚、前→対象・対象→後の2組のフロー特徴6ch、対象観測マスク1chをRefinerへ渡します。CNNは最大±2℃の補正量を出し、最終SSTでは観測済み画素を元の観測値に戻します。学習中は前後どちらか1ペアの補正後フローを毎回再計算します。
+復元3枚と前後2組のフロー特徴6chをCNNへ入力します。補正案から9×9の局所平均を引き、tanhで±2℃に制限してゲートを掛け、第1段階の対象画像に加算します。対象→後の補正前フローを識別器に通し、sigmoid(−logit)をバイリニア拡大した値がゲートです。前→対象は前時刻の座標なのでゲートに直接平均しません。ゲート計算は勾配を止め、補正後のフロー損失は固定RAFTを通じてCNNに伝えます。識別器の学習初期はゲートも未学習です。rec_onlyではゲートを1とします。
 
 既定の `adv_fm` モードは次の損失です。
 
 `L_G = 1.0 L_rec + 0.1 L_adv_flow + 0.1 L_FM + 0.01 L_residual`
 
-- `L_rec`：観測値を合成する前の予測と観測値の、観測画素平均L1。自然雲内部には適用しません。
+- `L_rec`：補正後の予測と観測値の、観測画素平均L1。自然雲内部には適用しません。
 - `L_adv_flow`：生成器は `mean(softplus(-D(fake)))`。識別器は `mean(softplus(-D(real))) + mean(softplus(D(fake)))`。
 - `L_FM`：識別器の3つの活性化後特徴について、サンプル・空間方向を平均してチャンネル統計を作り、Real/Fake間の二乗差をチャンネル・層方向に平均します。異なる場所の画素位置を直接比較しません。
 - `L_residual`：全画素のCNN補正量の二乗平均。過大な修正を抑えますが、強すぎると必要な修正まで抑制します。
@@ -67,14 +67,14 @@ python3 -u -m src.train.run_flow_gan_check
 ```bash
 mkdir -p logs
 nohup python3 -u -m src.train.run_flow_gan_check \
-  > logs/flow_gan_check_epoch10_001.log 2>&1 < /dev/null &
+  > logs/flow_gan_gate_epoch10_001.log 2>&1 < /dev/null &
 echo "実行PID: $!"
 ```
 
 進捗：
 
 ```bash
-tail -f logs/flow_gan_check_epoch10_001.log
+tail -f logs/flow_gan_gate_epoch10_001.log
 ```
 
 衛星の月別採用数、JCOPEの採用数、学習の `epoch` と `batch`、各損失を出力します。進捗表示間隔は既定25更新です。
@@ -82,7 +82,7 @@ tail -f logs/flow_gan_check_epoch10_001.log
 ## 保存先と再開
 
 - キャッシュ：`/data2/itoh/datas/flow_gan_check_epoch10_001/`
-- 実行結果：プロジェクト内の `outputs/flow_gan_check_epoch10_001/`
+- 実行結果：プロジェクト内の `outputs/flow_gan_gate_epoch10_001/`
 - 実行設定：`config_flow_gan_check.yaml`。相対パスはプロジェクト直下基準。
 
 既存フォルダへの新規実行は拒否します。途中で停止した場合は、同じ設定で次を実行します。
@@ -135,9 +135,9 @@ python3 -u -m src.train.run_flow_gan_check --phase train --mode adv
 | `previews/epoch_001/` ～ `epoch_010/` | 同じサンプルの画像・配列・診断値 |
 | `report.json` | 完了状態、実際の件数、係数、時間、最大CUDAメモリ |
 
-プレビューは観測SST、第1段階、補正後、補正量、観測マスク、低Realスコアの6枚です。第1段階にも同じ観測値合成を適用し、合成の効果をCNNの効果と取り違えないようにします。第1段階の未合成配列もnpzに保存します。低Realスコアは物理異常の確定判定・正確な異常確率ではありません。
+プレビューは観測SST、第1段階、補正後、補正量、観測マスク、低Realスコアの6枚です。補正量は第1段階からの差分で、適用ゲートをnpzの gate に保存します。低Realスコアは物理異常の確定判定・正確な異常確率ではありません。
 
-`raw_observed_mae_c` は学習に使った観測画素での合成前誤差です。`cloud_correction_rms_c` は雲内部でどれだけ変更したかで、正解との差ではありません。これらや損失曲線だけで微細構造の復元成功を主張せず、別途、未学習の正解のあるデータ・領域で水温誤差と構造誤差を評価してください。
+`refined_observed_mae_c` は学習に使った観測画素での補正後誤差です。`cloud_correction_rms_c` は雲内部でどれだけ変更したかで、正解との差ではありません。これらや損失曲線だけで微細構造の復元成功を主張せず、別途、未学習の正解のあるデータ・領域で水温誤差と構造誤差を評価してください。
 
 ## 実装ファイル
 

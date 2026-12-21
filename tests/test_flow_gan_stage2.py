@@ -17,15 +17,24 @@ def test_features_zero_and_translation():
     assert torch.allclose(flow_features(f)[:,2],torch.full((1,16,16),8**.5/32))
 
 
-def test_observed_copy_and_raw_loss():
+def test_full_field_gate_and_local_detail():
     model=FlowGANRefiner()
-    restored=torch.ones(1,3,32,32)*15
-    obs=torch.ones(1,1,32,32)*17
-    mask=torch.ones_like(obs);mask[:,:,8:24,8:24]=0
-    raw,refined,_=model(restored,torch.zeros(1,6,32,32),obs,mask)
-    assert torch.equal(refined[mask.bool()],obs[mask.bool()])
-    (((raw-obs).abs()*mask).mean()).backward()
-    assert model.net[-1].bias.grad.abs().sum()>0
+    restored=torch.full((1,3,32,32),15.)
+    features=torch.zeros(1,6,32,32)
+    features[:,3,:,16:]=8
+    disc=torch.nn.Conv2d(3,1,1,bias=False)
+    with torch.no_grad():
+        disc.weight.fill_(1)
+        for layer in model.net[::2]:
+            layer.weight.zero_()
+            layer.bias.zero_()
+            layer.weight[0,0,1,1]=1
+    assert torch.allclose(model(restored,features,disc)[1],torch.zeros_like(restored[:,:1]),atol=1e-6)
+    restored[:,0,16,[8,24]]=25
+    refined,delta,gate=model(restored,features,disc)
+    assert delta[0,0,16,8]>100*delta[0,0,16,24]>0
+    assert not gate.requires_grad
+    assert torch.equal(refined,restored[:,1:2]+delta)
 
 
 def test_real_raft_gradient_and_frozen_weights():
@@ -39,7 +48,7 @@ def test_real_raft_gradient_and_frozen_weights():
     im=17+3*torch.sin(x/9)+2*torch.cos(y/13)
     restored=torch.stack([im.roll(i,1) for i in (0,2,4)])[None]
     mask=torch.ones(1,1,128,128);mask[:,:,32:96,32:96]=0
-    raw,refined,_=refiner(restored,torch.zeros(1,6,128,128),restored[:,1:2],mask)
+    refined,_,_=refiner(restored,torch.zeros(1,6,128,128),disc)
     before=[p.detach().clone() for p in raft.parameters()]
     flow=raft(restored[:,:1],refined)
     loss=torch.nn.functional.softplus(-disc(flow_features(flow))).mean()
@@ -80,7 +89,9 @@ def test_smoke_cli_core(tmp_path):
     assert report['last_update']['raft_unchanged']
     assert (tmp_path/'out/epoch_001.png').is_file()
     with np.load(tmp_path/'out/preview.npz') as z:
-        assert np.array_equal(z['refined'][mask.astype(bool)],restored[1:2][mask.astype(bool)])
+        assert np.allclose(z['refined'],z['base']+z['correction'])
+        for region in (mask==0,mask==1):
+            assert np.any(z['correction'][region]!=0)
     # 不一致のRAFT反復数は重い学習を開始する前に拒否する。
     a.iterations=2;a.output=str(tmp_path/'rejected')
     with pytest.raises(ValueError,match='不一致'):train(a)

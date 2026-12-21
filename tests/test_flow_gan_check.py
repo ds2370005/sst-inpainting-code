@@ -170,7 +170,7 @@ def test_actual_raft_feature_matching_gradient():
     image=17+3*torch.sin(x/11)+2*torch.cos(y/17)
     restored=torch.stack([image.roll(i,1) for i in (0,2,4)])[None]
     mask=torch.ones(1,1,128,128);mask[:,:,32:96,32:96]=0
-    _,pred,_=refiner(restored,torch.zeros(1,6,128,128),restored[:,1:2],mask)
+    pred,_,_=refiner(restored,torch.zeros(1,6,128,128),disc)
     fake=flow_features(raft(restored[:,:1],pred))
     _,features=disc.forward_with_features(fake)
     with torch.no_grad():_,real_features=disc.forward_with_features(torch.zeros(3,3,128,128))

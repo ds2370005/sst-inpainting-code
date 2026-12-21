@@ -1,22 +1,31 @@
 # 役割: 第1段階の中央画像に有界の温度補正を加える、第2段階専用CNN。
 import torch
 from torch import nn
+from torch.nn import functional as F
 
 
 class FlowGANRefiner(nn.Module):
     def __init__(self, max_correction=2.0):
         super().__init__()
         self.max_correction = max_correction
-        # 復元3枚・前向きフロー特徴2組・対象観測マスクの計10ch。
-        self.net = nn.Sequential(nn.Conv2d(10, 32, 3, padding=1), nn.ReLU(),
+        # 復元3枚・前向きフロー特徴2組・の計9ch。
+        self.net = nn.Sequential(nn.Conv2d(9, 32, 3, padding=1), nn.ReLU(),
                                  nn.Conv2d(32, 32, 3, padding=1), nn.ReLU(),
                                  nn.Conv2d(32, 1, 3, padding=1))
         nn.init.zeros_(self.net[-1].weight)
         nn.init.zeros_(self.net[-1].bias)
 
-    def forward(self, restored, features, observed, mask):
-        delta = self.max_correction * self.net(torch.cat((restored / 35, features, mask), 1)).tanh()
-        raw = restored[:, 1:2] + delta
-        # 再構成損失はrawで計算。返却用画像は観測値を保存する。
-        refined = torch.where(mask.bool(), observed, raw)
-        return raw, refined, delta
+    def forward(self, restored, features, discriminator):
+        # 対象→後のフローは対象時刻の座標系。前→対象は前時刻の座標なので直接平均しない。
+        with torch.no_grad():
+            if discriminator is None:
+                gate = torch.ones_like(restored[:, 1:2])
+            else:
+                logits = discriminator(features[:, 3:6])
+                gate = F.interpolate(torch.sigmoid(-logits), size=restored.shape[-2:],
+                                     mode="bilinear", align_corners=False)
+        # 一様な昇温・降温を抑え、局所平均からのずれだけを補正に使う。
+        proposal = self.net(torch.cat((restored / 35, features), 1))
+        local_mean = F.avg_pool2d(proposal, 9, stride=1, padding=4, count_include_pad=False)
+        delta = gate * self.max_correction * (proposal - local_mean).tanh()
+        return restored[:, 1:2] + delta, delta, gate
