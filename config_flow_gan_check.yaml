@@ -1,0 +1,28 @@
+# 第2段階の実装確認。第1段階を固定し、実観測ひまわりで学習する。
+paths:
+  data_root: /data2/itoh/datas/unified_sst
+  simulation_root: /data2/itoh/datas/JCOPE-T_aligned
+  base_checkpoint: outputs/main_training_baseline_epoch20_001/checkpoints/anomaly/latest.pth
+  raft_checkpoint: weights/raft/raft-chairs.pth
+  cache_dir: /data2/itoh/datas/flow_gan_check_epoch10_001
+  run_dir: outputs/flow_gan_check_epoch10_001
+sampling:
+  satellite_months: ['2025-04', '2025-05', '2025-06', '2026-04', '2026-05', '2026-06']
+  real_months: ['2025-04', '2025-05', '2025-06']
+  satellite_per_month: 128  # 0なら全候補。雲・海陸・履歴条件で除外される場合がある。
+  real_per_month: 64       # 0なら全6時間ペア。1ペアにつき海上1パッチ。
+  seed: 42
+flow:
+  iterations: 4
+training:
+  epochs: 10
+  mode: adv_fm            # rec_only / adv / adv_fm
+  learning_rate: 0.0001
+  real_batch_size: 4      # 保存済みRealを4パッチ使用。衛星側はバッチ1。
+  lambda_rec: 1.0
+  lambda_flow: 0.1
+  lambda_fm: 0.1          # 論文由来の最適値ではなく、比較用の仮設定。
+  lambda_residual: 0.01
+  preview_count: 3
+  log_every: 25
+  seed: 42

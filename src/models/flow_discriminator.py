@@ -8,3 +8,12 @@ class FlowDiscriminator(nn.Sequential):
                          nn.Conv2d(32, 64, 4, 2, 1), nn.LeakyReLU(.2),
                          nn.Conv2d(64, 64, 3, 1, 1), nn.LeakyReLU(.2),
                          nn.Conv2d(64, 1, 3, 1, 1))
+
+    def forward_with_features(self, value):
+        """既存の重み名を保ち、3つの活性化後特徴と最終logitsを返す。"""
+        features = []
+        for index, layer in enumerate(self):
+            value = layer(value)
+            if index in (1, 3, 5):
+                features.append(value)
+        return value, features
