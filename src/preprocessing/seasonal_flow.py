@@ -46,17 +46,28 @@ def estimate(raft, a, b, device):
     if not valid.all():
         idx = distance_transform_edt(~valid, return_distances=False, return_indices=True)
         pair[:,~valid] = pair[:,idx[0][~valid],idx[1][~valid]]
-    pair = np.pad(pair, ((0,0),(32,224),(32,224)), mode='reflect')
-    flow = np.full((2,*a.shape), np.nan, np.float32)
-    for y in range(0,a.shape[0],192):
-        for x in range(0,a.shape[1],192):
-            region = valid[y:y+192,x:x+192]
-            if not region.any():
+    # 外縁では切り出し位置を格子内へ戻し、重複域を距離に応じて合成する。
+    flow = np.zeros((2,*a.shape), np.float32)
+    total = np.zeros(a.shape, np.float32)
+    def windows(length):
+        width = min(length,256)
+        # 最後の窓だけ重複幅が過大にならないよう、開始位置を等間隔に配分する。
+        starts = np.linspace(0,length-width,1+(length-width+191)//192,dtype=int)
+        i = np.arange(width)
+        weight = np.minimum(np.minimum(i+1,width-i)/32,1).astype('f')
+        return [(slice(start,start+width),weight) for start in starts]
+    for ys,wy in windows(a.shape[0]):
+        for xs,wx in windows(a.shape[1]):
+            if not valid[ys,xs].any():
                 continue
-            tile = torch.from_numpy(pair[:,y:y+256,x:x+256]).to(device)
+            tile = torch.from_numpy(pair[:,ys,xs]).to(device)
             f = raft(tile[None,:1],tile[None,1:])[0].cpu().numpy()
-            h,w = region.shape
-            flow[:,y:y+h,x:x+w] = f[:,32:32+h,32:32+w]
+            weight = wy[:,None]*wx[None,:]
+            flow[:,ys,xs] += f*weight
+            total[ys,xs] += weight
+    if (total[valid]<=0).any():
+        raise ValueError('未処理の海域があります')
+    flow[:,valid] /= total[valid]
     if not np.isfinite(flow[:,valid]).all():
         raise ValueError('RAFTの出力が非有限です')
     # 移動先が陸地・領域外のベクトルも集計から除く。
@@ -135,7 +146,7 @@ def resolve_sources(a, plan=None):
     raw_count = sum(p.suffix=='.nc' for p in sources.values())
     print(f'入力 {len(sources)}時刻、うち原本から補間 {raw_count}時刻',flush=True)
     out = a.output
-    info = dict(year=2025, smoke=a.smoke, weights=CHAIRS_SHA256, iterations=4,
+    info = dict(tiling="inside256_blend32_v1",year=2025, smoke=a.smoke, weights=CHAIRS_SHA256, iterations=4,
                 seasons={k:list(v) for k,v in SEASONS.items()}, pairs={k:len(v) for k,v in plan.items()},
                 units='east/north pixels per 6h; derivatives per grid pixel',
                 sources={t.isoformat():[str(p.resolve()),p.stat().st_mtime_ns] for t,p in sources.items()},

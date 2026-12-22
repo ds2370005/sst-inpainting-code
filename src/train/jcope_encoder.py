@@ -4,7 +4,7 @@ import numpy as np
 import torch
 from src.preprocessing.seasonal_flow import resolve_sources, read_raw, estimate, save, STEP, schedule
 from src.models.flow_features import DifferentiableFrozenRAFT, flow_features
-from src.models.seasonal_encoder import FlowAutoencoder, valid_cells
+from src.models.seasonal_encoder import FlowAutoencoder, valid_cells, encoded_size
 from src.preprocessing.common import write_json
 
 
@@ -96,7 +96,11 @@ def pretrain(a,files):
         for i in range(0,len(paths),8):
             pairs = [crop(paths[j],rng,a.device) for j in order[i:i+8]]
             x,m = [torch.cat(v) for v in zip(*pairs)]
-            loss = ((model(x)-x).abs()*m).sum()/(3*m.sum())
+            # 復号の先頭は入力の6画素目。256角では末尾の2画素は符号化されない。
+            prediction = model(x)
+            target = x[:,:,6:-8,6:-8]
+            m = m[:,:,6:-8,6:-8]
+            loss = ((prediction-target).abs()*m).sum()/(3*m.sum())
             if not torch.isfinite(loss):
                 raise ValueError('CNN損失が非有限です')
             opt.zero_grad()
@@ -116,7 +120,7 @@ def maps(a,files,encoder,lat,lon):
         dest = a.output/f'{k}.npz'
         if dest.exists():
             continue
-        shape = (len(lat)//4,len(lon)//4)
+        shape = (encoded_size(len(lat)),encoded_size(len(lon)))
         n = np.zeros(shape,np.int32)
         mean = np.zeros((8,*shape),float)
         m2 = np.zeros_like(mean)
@@ -133,4 +137,4 @@ def maps(a,files,encoder,lat,lon):
             if i%50==0:
                 print(f'特徴集計 {k} {i}/{len(paths)}',flush=True)
         save(dest,mean=mean.astype('f'),std=np.sqrt(np.maximum(m2,0)/np.maximum(n,1)).astype('f'),
-             count=n,lat=lat[:4*shape[0]].reshape(-1,4).mean(1),lon=lon[:4*shape[1]].reshape(-1,4).mean(1))
+             count=n,lat=lat[3:3+4*shape[0]].reshape(-1,4).mean(1),lon=lon[3:3+4*shape[1]].reshape(-1,4).mean(1))

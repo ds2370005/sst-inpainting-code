@@ -56,7 +56,7 @@ def train(a,encoder,files):
     for row in rows:
         if digest(a.stage1/row['path'])!=row['sha256']:
             raise ValueError(f"第1段階キャッシュ不一致: {row['path']}")
-    model=FlowGANRefiner().to(a.device)
+    model=FlowGANRefiner(valid_only=True).to(a.device)
     d=FlowDiscriminator().to(a.device)
     raft=DifferentiableFrozenRAFT(str(a.weights),4).to(a.device)
     gopt=torch.optim.Adam(model.parameters(),lr=1e-4)
@@ -139,7 +139,7 @@ def train(a,encoder,files):
 def run(a):
     torch.manual_seed(42)
     settings={k:str(v) for k,v in vars(a).items() if k not in ('resume','phase','device')}
-    settings['method']='monthly_B_v1'
+    settings['method']='monthly_B_valid_v2'
     dest=a.output/'config.json'
     if a.output.exists() and any(a.output.iterdir()):
         if not a.resume or not dest.exists() or json.loads(dest.read_text())!=settings:
@@ -190,6 +190,6 @@ if __name__=='__main__':
     if a.smoke:
         a.epochs=a.ae_epochs=1
     suffix='_smoke' if a.smoke else ''
-    a.cache=a.cache or Path('/data2/itoh/datas/jcope_flow_2025'+('_monthly_smoke' if a.smoke else ''))
-    a.output=a.output or Path('outputs/monthly_gan_2025'+suffix)
+    a.cache=a.cache or Path('/data2/itoh/datas/jcope_flow_2025_valid'+('_monthly_smoke' if a.smoke else ''))
+    a.output=a.output or Path('outputs/monthly_gan_2025_valid'+suffix)
     run(a)

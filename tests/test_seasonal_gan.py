@@ -17,7 +17,7 @@ def test_offset():
     x=np.arange(36,dtype='f').reshape(1,6,6)
     n=np.full((6,6),10)
     n[2,2]=0
-    mu,sd,ok=reference(dict(mean=x,std=x,count=n),[2,1],8,'cpu')
+    mu,sd,ok=reference(dict(mean=x,std=x,count=n),[2,1],16,'cpu')
     assert mu[0,0,0,0].item()==pytest.approx(3.25)
     assert ok[0,0,0,0] and not ok[0,0,1,1]
 
@@ -68,3 +68,33 @@ def test_month():
     loss=monthly_loss(torch.nn.Identity(),x,(0,32,torch.tensor([[[[True,False]]]])))
     loss.backward()
     assert loss.item()==.5 and (x.grad[...,0]>0).all() and not x.grad[...,1].any()
+
+
+def test_valid_shapes_and_border():
+    from src.models.local_refiner import FlowGANRefiner
+    from src.models.seasonal_encoder import FlowAutoencoder, valid_cells, encoded_size
+    ae = FlowAutoencoder()
+    model = FlowGANRefiner(valid_only=True)
+    assert encoded_size(1650)==411
+    x=torch.randn(1,3,256,256)
+    assert ae(x).shape[-2:]==(242,242)
+    assert ae.encoder(x).shape[-2:]==valid_cells(x[:,:1]*0+1).shape[-2:]==(62,62)
+    torch.nn.init.normal_(model.net[-1].weight)
+    out,delta,_=model(x,torch.randn(1,6,256,256),None)
+    assert delta[:,:,7:-7,7:-7].abs().sum()>0
+    mask=torch.ones_like(delta,dtype=torch.bool)
+    mask[:,:,7:-7,7:-7]=False
+    assert torch.equal(out[mask],x[:,1:2][mask])
+    for net in (ae,model):
+        assert all(layer.padding==(0,0) for layer in net.modules() if isinstance(layer,torch.nn.Conv2d))
+
+
+def test_real_tiles():
+    from src.preprocessing.seasonal_flow import estimate
+    x=np.arange(501*573,dtype='f').reshape(501,573)/1e6
+    def fake(a,b):
+        assert a.shape[-2:]==(256,256)
+        assert (a.diff(dim=-1)>0).all() and (a.diff(dim=-2)>0).all()
+        return torch.cat([a,b],1)
+    flow=estimate(fake,x,x,'cpu')
+    np.testing.assert_allclose(flow[0,:-1,:-1],x[:-1,:-1],atol=1e-6)
