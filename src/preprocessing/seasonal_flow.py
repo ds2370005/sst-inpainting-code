@@ -108,9 +108,9 @@ def save(path, **data):
     tmp.replace(path)
 
 
-@torch.inference_mode()
-def run(a):
-    plan = schedule(1 if a.smoke else None)
+def resolve_sources(a, plan=None):
+    if plan is None:
+        plan = schedule(1 if a.smoke else None)
     lat,lon = [np.load(a.input/(key+'.npy')) for key in ('lat','lon')]
     for axis in (lat,lon):
         if axis.ndim!=1 or not (np.all(np.diff(axis)>0) or np.all(np.diff(axis)<0)):
@@ -140,6 +140,13 @@ def run(a):
                 units='east/north pixels per 6h; derivatives per grid pixel',
                 sources={t.isoformat():[str(p.resolve()),p.stat().st_mtime_ns] for t,p in sources.items()},
                 lat=lat.tolist(),lon=lon.tolist())
+    return plan, lat, lon, sources, info
+
+
+@torch.inference_mode()
+def run(a):
+    plan, lat, lon, sources, info = resolve_sources(a)
+    out = a.output
     meta = out/'settings.json'
     if out.exists() and any(out.iterdir()):
         if not a.resume or not meta.exists() or json.loads(meta.read_text()) != info:
