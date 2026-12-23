@@ -11,7 +11,7 @@ from src.preprocessing.common import write_json
 from src.train.flow_gan_check_data import prepare_cache, signature
 from src.train.jcope_encoder import monthly_schedule
 from src.train.train_stage2 import digest
-from src.train.seasonal_gan import run
+from src.train.seasonal_gan import run, run_settings
 
 MONTHS = [f'2025-{m:02d}' for m in range(1, 13)]
 
@@ -26,6 +26,26 @@ def check_rows(rows):
     if not rows or any(len(r['times']) != 11 or r['target_time'] != r['times'][9]
                        or any(t[:7] not in MONTHS for t in r['times']) for r in rows):
         raise ValueError('学習サンプルが空、または2025年の11時刻の条件に一致しません')
+
+
+def prepare_output(training,identity,resume):
+    out = training.output
+    marker = out/'main_inputs.json'
+    if out.exists() and any(out.iterdir()):
+        if not resume or not marker.exists() or json.loads(marker.read_text()) != identity:
+            raise ValueError('本学習の出力先か再開条件を確認してください')
+    dest = out/'config.json'
+    settings = run_settings(training)
+    if dest.exists():
+        if json.loads(dest.read_text()) != settings:
+            raise ValueError('本学習の設定が一致しません')
+    else:
+        # 旧版が事前計算まで完了して停止した場合も、準備ファイルだけなら復旧できる。
+        allowed = {'main_inputs.json', 'monthly_samples.json', *identity['references']}
+        if out.exists() and any(f.name not in allowed for f in out.iterdir()):
+            raise ValueError('設定のない出力先に準備ファイル以外のデータがあります')
+    write_json(marker,identity)
+    write_json(dest,settings)
 
 
 def main():
@@ -64,11 +84,10 @@ def main():
                                 real_months=[],seed=42))
     names = ['encoder.pth','encoder_loss.json','source_id.json']+[f'{k}.npz' for k in groups]
     identity = dict(signature=signature(config),references={k:digest(ref/k) for k in names})
-    marker = out/'main_inputs.json'
-    if out.exists() and any(out.iterdir()):
-        if not args.resume or not marker.exists() or json.loads(marker.read_text()) != identity:
-            raise ValueError('本学習の出力先か再開条件を確認してください')
-    write_json(marker,identity)
+    training = SimpleNamespace(input=Path(cfg['input']),raw=Path(cfg['raw']),weights=Path(cfg['weights']),
+                        cache=cache,stage1=args.stage1,output=out,device=args.device,
+                        smoke=False,epochs=20,ae_epochs=10,strength=.1,phase='all',resume=True)
+    prepare_output(training,identity,args.resume)
     # 実装確認のgan.pthは2026年を含むため引き継がない。
     for k in names:
         shutil.copyfile(ref/k,out/k)
@@ -77,9 +96,7 @@ def main():
     check_rows(manifest['stage1'])
     write_json(out/'monthly_samples.json',manifest['monthly'])
     print(f"第2段階の本学習: {len(manifest['stage1'])}件、20エポック",flush=True)
-    run(SimpleNamespace(input=Path(cfg['input']),raw=Path(cfg['raw']),weights=Path(cfg['weights']),
-                        cache=cache,stage1=args.stage1,output=out,device=args.device,
-                        smoke=False,epochs=20,ae_epochs=10,strength=.1,phase='all',resume=True))
+    run(training)
 
 
 if __name__=='__main__':

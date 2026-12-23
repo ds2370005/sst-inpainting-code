@@ -8,6 +8,8 @@
 \usepackage{sotsuken3}
 \usepackage{xcolor}
 \usepackage[numbers,sort&compress]{natbib}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,backgrounds,calc}
 
 \title{オプティカルフローを用いた海面水温観測画像の空間構造復元} % 題目
 \author{伊藤　宗真} % 著者
@@ -24,164 +26,388 @@
 \begin{document}
 \maketitlepage
 
-\section{研究概要}
+\begin{abstract}
 衛星観測により得られる海面水温(SST)画像には、雲の影響による欠損が生じることがある．
 この欠損を補完する際，渦巻き状の水温分布や水温前線などの空間構造が再現されない問題がある．
 本研究では，異なる時刻に観測されたSST画像を利用し，オプティカルフローを用いて構造を維持しつつ欠損域を復元する手法を検討した．
 提案手法では、先行研究のインペインティング手法を用いて補完した雲なしのSST画像と，海洋シミュレーションで算出したSST画像それぞれからオプティカルフローを算出し，これらを考慮したGANを用いて，空間構造を再現したSST画像を再構成する．
+\end{abstract}
 
-\section{研究背景}
-海面水温（Sea Surface Temperature: SST）は，気象・海洋現象の解析や漁業資源の管理など，さまざまな分野で利用されている．
-広範囲のSSTを継続的に把握する手段として，人工衛星に搭載された赤外線センサによる観測が行われている．衛星観測では，船舶やブイによる観測と比較して，広い海域のSSTを画像として取得できるという利点がある．
+\maketoc
 
-一方，赤外線センサは雲を透過できないため，雲に覆われた海域のSSTを観測できず，SST画像には欠損が生じる．図1に実際に人工衛星ひまわり8号・9号にて観測された海面水温画像を示す．
-"ここに海面水温図"
-灰色に示された領域は陸地，白色で示された領域は雲による欠損領域，カラーで表示された領域は観測された海面水温をそれぞれ表しており，白色で示される欠損領域が広範囲で観測されていることがわかる．
-また，衛星観測には空間分解能と観測頻度の間にトレードオフがある．例えば，静止気象衛星ひまわり8号・9号は高頻度の観測が可能である一方，準回帰軌道衛星しきさい（GCOM-C）と比較して空間分解能が低い．
-したがって，雲による欠損を含まず，高い空間分解能と時間分解能を併せ持つSST画像を継続的に取得することは困難である．
+\section{研究背景と目的}
+海面水温（Sea Surface Temperature: SST）は，漁場の推定や養殖環境の把握，海洋現象の解析などに利用されている．人工衛星に搭載された赤外線センサを用いることで，広範囲のSSTを画像として継続的に取得できる．しかし，赤外線による観測では雲に覆われた海域のSSTを取得できず，観測画像に欠損が生じる．雲の分布は時間とともに変化するため，同一海域でも時刻によって観測できる位置が異なる．
 
-この問題に対し，深層学習による画像インペインティングを利用して，衛星から取得したSST画像の欠損領域を復元する手法が研究されている．
+この問題に対し，時系列SST画像を利用した欠損補完手法が研究されている．Hiraharaら\cite{hiraharaCloudFreeSeaSurfaceTemperatureImage2022}は，偏差（各画素の水温と基準となる平均水温との差）を推定することで，欠損領域の水温を安定して復元する手法を提案した．一方，渦巻き状の水温分布や，異なる水温の海域が接する水温前線は時間とともに位置や形状が変化するため，異なる時刻の画像を同一座標で平均すると，局所的な空間構造が平滑化される場合がある．
 
-Hiraharaら\cite{hiraharaCloudFreeSeaSurfaceTemperatureImage2022}は，欠損領域のSSTを直接推定する場合に復元が不安定になる問題に対し，短期平均SSTと観測時刻のSSTとの差であるSSTアノマリーを復元するAnomaly Inpainting Networkを提案した．
-また，佐藤\cite{satoTimeSeriesSeaSurfaceTemperatureSuperResolution2022}は，衛星観測における空間分解能と観測頻度のトレードオフに対し，高空間分解能・低頻度のSST画像と低空間分解能・高頻度のSST画像を用いて，欠損補完と超解像を同時に行う手法を提案した．
-
-
-このように，従来手法では，平均SSTや過去に観測された複数枚のSST画像を利用することで，時間方向の情報を欠損補完に導入している．しかし，海流や渦などによって生じる局所的な空間特徴が，時間経過によってどう変化し，移動するかは考慮されていない．
-そのため，過去のSST画像を利用して欠損補完を行う際に，渦に対応する水温分布の形状や水温境界などを適切に復元できない可能性がある．
-
-特に沿岸部では，海流や渦に伴う水温分布の変化が，養殖環境の把握や漁場の推定において重要な情報となる．海流や渦は海洋物理現象であり，SST画像上では，これらに伴う水温分布の形状や水温境界として捉えられる．本稿では，このような画像上の形状や境界を局所的な空間特徴と呼ぶ．養殖用途では，広域的な水温分布だけでなく，沿岸域の局所的な空間特徴を捉えられる高空間分解能のSST画像が求められる．
-したがって，SST画像の欠損補完においても，単に欠損領域上の推定水温と実際の水温との差を最小化するだけではなく，局所的な空間特徴を考慮し，その形状や位置を保持する必要がある．
-
-\section{研究目的}
-本研究の目的は，沿岸部の養殖業や漁業における利用を想定し，海洋物理現象に伴う局所的な空間特徴の形状や位置の継続性を考慮した，高空間分解能SST画像の欠損補完手法を構築することである．
-
-具体的には，オプティカルフロー推定手法であるRAFTを用いて，近傍時刻から対象時刻への画素の移動を推定する．
-推定したオプティカルフローに基づくPixel Propagationによって，近傍時刻の観測情報を対象時刻の対応位置へ伝播させ，局所的な空間特徴の継続性を保持したSST画像の復元を目指す．
-
-また，従来手法との比較を通じて，SST画像の欠損補完にRAFTを導入することの有効性を，水温値の復元精度および局所的な空間特徴の保持という観点から検証する．
+本研究では，このような水温分布の形状や境界を局所的な空間構造として扱う．異なる時刻のSST画像間における画素の見かけの移動をベクトルとして表すオプティカルフロー（以下，フロー）を推定し，その情報を欠損補完後の水温分布の補正に利用する．海洋シミュレーション画像から取得したフローの特徴を学習に用いることで，局所的な空間構造の形状や位置を考慮した高解像度SST画像の復元を目指す．
 
 \section{関連研究}
-SST画像の復元においてはGANとインペインティングが大きな役割を果たしている．そこで本節では，GANとインペインティングを組み合わせた研究を概観する．
-\subsection{GANを用いたSST画像の欠損補完}
+\subsection{GANを用いた画像インペインティング}
+画像インペインティングとは，画像内の欠損領域の画素値を周囲の情報などから推定し，補完する処理である．敵対的生成ネットワーク（Generative Adversarial Network: GAN）は，画像を生成するGenerator（生成器）と，生成画像と実画像を識別するDiscriminator（識別器）から構成される．実画像をReal，Generatorによる生成画像をFakeと呼ぶ．Discriminatorは両者を識別するように学習し，Generatorは生成画像がRealと判定されるように学習する．Pathakら\cite{pathakContextEncodersFeature2016}は，欠損を含む画像から欠損領域を復元する際に，再構成損失と敵対的損失を組み合わせる手法を提案した．損失関数とは，ネットワークの出力が学習の目的からどの程度ずれているかを数値で表す関数である．再構成損失では復元結果と既知の画素値との誤差を求め，敵対的損失ではDiscriminatorの識別結果に基づいてGeneratorを学習する．これらを組み合わせ，既知画素との整合性を保ちながら生成画像を実画像の分布に近づける．
 
-Pathakら\cite{pathakContextEncodersFeature2016}は，再構成損失と敵対的損失を組み合わせたContext Encodersを提案し，GANを用いた学習型インペインティングの基礎を築いた．再構成損失によって欠損領域と周辺領域との整合性を保ち，敵対的損失によって鮮明な画像の生成を促している．
+\subsection{海面水温画像の欠損補完}
+Hiraharaら\cite{hiraharaDenoisingInpaintingSea2020}は，衛星SST画像の欠損補完において，海洋の物理モデルによる計算結果に観測データを取り入れるデータ同化によって得られたSST画像を，Discriminatorの実データ（Real）として使用するAdversarial Physical Model Lossを提案した．さらにHiraharaら\cite{hiraharaCloudFreeSeaSurfaceTemperatureImage2022}は，短期平均SSTを推定するAverage-estimation Networkと，基準水温からの偏差を復元するAnomaly Inpainting Networkを組み合わせた手法を提案した．偏差を基準水温に加算してSST画像を再構成することにより，広い欠損領域の復元の安定性を高めている．本研究では，偏差を推定する考え方を第1段階のGANに用いる．
 
-Hiraharaら\cite{hiraharaDenoisingInpaintingSea2020}は，この枠組みを衛星SST画像へ応用し，物理モデルに基づくデータ同化画像を識別器の正例として用いるAdversarial Physical Model Lossを提案した．これにより，衛星観測に含まれるノイズの再現を抑えながら，物理的に妥当なSST分布を生成することを可能にした．
-
-さらにHiraharaら\cite{hiraharaCloudFreeSeaSurfaceTemperatureImage2022}は，短期平均SSTと観測時刻のSSTとの差であるSSTアノマリーを復元するAnomaly Inpainting Networkを提案した．SSTそのものではなく，変動範囲が比較的小さいSSTアノマリーを推定することで，広範囲に欠損が存在する場合にも安定した復元を可能にしている．本研究では，同手法のAnomaly Inpainting Networkを基礎とする．一方，同手法は時系列SST画像を使用するものの，異なる時刻の画像間における局所的な空間特徴の移動を明示的には推定していない．
-
-\subsection{時系列SST画像の復元}
-
-佐藤\cite{satoTimeSeriesSeaSurfaceTemperatureSuperResolution2022}は，欠損を含む高空間分解能・低頻度のSST画像と，欠損を含む低空間分解能・高頻度のSST画像から，欠損のない高空間分解能・高頻度の時系列SST画像を生成する手法を提案した．
-同手法では，ピクセル単位のディスクリミネータによって欠損領域の局所的なSST分布を評価するとともに，時空間ディスクリミネータによって生成画像の時間方向の整合性を評価している．
-
-しかし，時空間ディスクリミネータは時系列全体の水温変化が自然であるかを学習するものであり，異なる時刻の画像間における画素の移動や対応関係を明示的に推定するものではない．
+佐藤\cite{satoTimeSeriesSeaSurfaceTemperatureSuperResolution2022}は，観測頻度と空間解像度（画像の1画素が対応する実際の範囲の細かさ）が異なるSST画像から，欠損補完と超解像（画像の空間解像度を高める処理）を行う手法を提案した．各画素の欠損状態を識別するDiscriminatorと複数時刻の画像を合わせて識別する時空間Discriminatorを利用し，局所的な水温分布と時間方向の整合性を考慮している．本研究では画像間の移動を明示的に推定し，その特徴を水温分布の補正に利用する．
 
 \subsection{オプティカルフローを用いた時系列画像の欠損補完}
+オプティカルフローとは，異なる時刻の画像間における画素の見かけの移動を，水平および垂直方向の変位として表したものである．Teedら\cite{teedRAFTRecurrentAllPairs2020a}が提案したRAFT（Recurrent All-Pairs Field Transforms）は，2枚の画像から抽出した特徴の類似度を用いて対応関係を調べ，フローを反復的に更新する手法である．ここで特徴とは，画像の形状や模様などをネットワークによって数値化した情報である．SST画像から推定したフローは，水温分布の見かけの移動を表す．
 
-オプティカルフローとは，連続する画像間における各画素の見かけの移動を，水平方向と垂直方向のベクトルとして表したものである．Teedら\cite{teedRAFTRecurrentAllPairs2020a}が提案したRAFTは，二つの画像の全画素間の相関情報を利用し，オプティカルフローを反復的に更新する手法である．RAFTは大小の移動を高い精度で推定できることから，本研究ではSST画像間のオプティカルフロー推定に使用する．
+Xuら\cite{xuDeepFlowGuidedVideo2019}は，欠損領域のフローを補完し，別時刻の既知画素を伝播させる動画インペインティング手法を提案した．本研究では，雲による欠損がフロー推定に与える影響を予備的に検討した上で，初期復元したSST画像間のフローを特徴量として用いる構成を採用した．
 
-Xuら\cite{xuDeepFlowGuidedVideo2019}は，オプティカルフローに沿って既知画素を別時刻の欠損領域へ伝播させるPixel Propagationを用いた動画インペインティング手法を提案した．この研究は，別時刻で観測された画素を利用することで，時系列画像の空間的・時間的な整合性を保持できることを示している．
+\section{提案手法}
+\subsection{提案手法の概要}
+提案手法の全体構成を図\ref{fig:network}に示す．提案手法は，SST画像の雲による欠損を補完する第1段階（1st Stage）と，補完されたSST画像の局所的な空間構造を復元する第2段階（2nd Stage）から構成される．
 
-\subsection{本研究の位置付け}
+第1段階では，HiraharaらのAnomaly Inpainting Networkを参考に，時系列SST画像の平均を求め，残った欠損を最も近い有効画素の値で埋める最近傍補間を行う．その平均水温からの偏差を推定し，平均水温と推定した偏差を加算することで，雲による欠損を補完したSST画像を生成する．
 
-Hiraharaらの手法\cite{hiraharaCloudFreeSeaSurfaceTemperatureImage2022}および佐藤の手法\cite{satoTimeSeriesSeaSurfaceTemperatureSuperResolution2022}が時系列SST画像から時間方向の特徴を学習するのに対し，本研究では画像間における画素の移動を明示的に推定し，別時刻の観測情報を対応位置へ伝播させる．この点が既存のSST画像欠損補完手法との主な相違点である．
+第2段階では，第1段階で生成した対象時刻とその前後のSST画像からオプティカルフローを推定する．また，日本周辺の海洋状態を数値モデルで計算するJCOPE（Japan Coastal Ocean Predictability Experiment）のSST画像からオプティカルフローを推定し，畳み込みニューラルネットワーク（Convolutional Neural Network: CNN）によって月別・位置別の特徴量を取得する．CNNは，画像の近傍画素を利用する畳み込み演算を組み合わせて，局所的な特徴を抽出するネットワークである．特徴を抽出する部分をEncoder，抽出した特徴から画像を復元する部分をDecoderと呼ぶ．月別・位置別特徴量は，各月の同一位置で取得した特徴の平均および標準偏差としてまとめ，第2段階の学習に用いる．これらの特徴量を利用した敵対的学習によって，対象時刻のSST画像に対する水温補正量を推定するGeneratorを学習する．推定した補正量を第1段階で生成したSST画像に加算することで，局所的な空間構造を考慮したSST画像を再構成する．第1段階で学習したGeneratorの重み（ネットワーク内の学習パラメータ）は，第2段階の学習中に更新せず固定する．
 
+\begin{figure}[tbp]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[node distance=5mm and 8mm,
+ b/.style={draw,rounded corners=2pt,align=center,text width=36mm,minimum height=8mm,font=\small},
+ a/.style={-{Latex[length=2mm]},thick}, l/.style={a,dashed,blue!65!black}]
+\node[b] (sat) {ひまわり時系列SST};
+\node[b,right=of sat] (j) {JCOPE SST};
+\node[b,below=15mm of sat] (mean) {9時刻平均・最近傍補間};
+\node[b,below=of mean] (g1) {Generator 1\\偏差推定};
+\node[b,right=of g1] (d1) {Discriminator 1\\SST画像の識別};
+\node[b,below=of g1] (r) {基準SST＋推定偏差};
+\draw[a] (sat)--(mean); \draw[a] (mean)--(g1);
+\draw[a] (sat.west)--++(-3mm,0)|-(g1.west);
+\draw[a] (mean.west)--++(-6mm,0)|-(r.west);
+\draw[a] (g1)--(r); \draw[a] (j)--node[right,font=\scriptsize]{Real}(d1);
+\draw[a] (r.east)-|node[pos=.2,below,font=\scriptsize]{Fake}(d1.south);
+\draw[l] (d1)--(g1);
+\node[b,below=22mm of r] (three) {前・対象・後の復元SST\\第1段階の重みを固定};
+\node[b,right=of three] (jr) {RAFT\\JCOPEフロー（Real）};
+\node[b,below=of three] (rf) {RAFT\\衛星画像間フロー};
+\node[b,right=of rf] (enc) {CNN Encoder\\月別・位置別特徴統計};
+\node[b,below=of rf] (g2) {Generator 2\\水温補正量の推定};
+\node[b,below=of g2] (out) {初期復元SST＋補正量\\最終復元SST};
+\node[b,right=of g2] (d2) {Discriminator 2\\フロー特徴の識別};
+\node[b,right=of out] (r2) {RAFT\\補正後フロー};
+\node[b,right=of d2] (loss) {月別特徴損失};
+\draw[a] (r)--(three); \draw[a] (three)--(rf); \draw[a] (rf)--(g2);
+\draw[a] (three.west)--++(-3mm,0)|-(g2.west);
+\draw[a] (three.west)--++(-6mm,0)|-(out.west);
+\draw[a] (g2)--(out); \draw[a] (out)--(r2);
+\draw[a] (j.east)--++(5mm,0)|-(jr.east);
+\draw[a] (jr)--(enc);
+\draw[a] (jr.east)--++(3mm,0)|-(d2.east);
 
-\section{使用データセット}
+\draw[a] (r2)--node[right,font=\scriptsize]{Fake}(d2);
+\draw[a] (enc.east)-|(loss.north);
+\draw[a] (r2.east)-|node[pos=.75,right,font=\scriptsize,align=left]{固定Encoder\\で特徴抽出}(loss.south);
+\draw[l] (d2)--(g2);
+\draw[l] (loss.east)--++(2mm,0)|-([yshift=3mm]g2.north)--(g2.north);
 
-本研究では，複数の衛星観測データとシミュレーションデータを用いて，学習および評価に使用するデータセットを作成する予定である．
-対象期間は2025年1月1日から2026年5月31日までとし，評価対象海域は千葉県房総半島周辺の沿岸域とする．
-評価対象海域を図\ref{fig:target-area}に示す．図中の青枠内を評価の対象範囲とする．
+\begin{scope}[on background layer]
+  \filldraw[fill=blue!4,draw=blue!60!black,rounded corners=3pt]
+    ([xshift=-10mm,yshift=10mm]mean.north west)
+    rectangle ([xshift=6mm,yshift=-4mm]loss.east |- r.south);
+  \filldraw[fill=orange!5,draw=orange!75!black,rounded corners=3pt]
+    ([xshift=-10mm,yshift=10mm]three.north west)
+    rectangle ([xshift=6mm,yshift=-4mm]loss.east |- out.south);
+\end{scope}
+\node[anchor=north east,font=\bfseries\small,text=blue!60!black,align=right]
+  at ([xshift=3mm,yshift=8mm]loss.east |- mean.north)
+  {1st Stage\\第1段階：雲欠損補完};
+\node[anchor=north east,font=\bfseries\small,text=orange!75!black,align=right]
+  at ([xshift=3mm,yshift=8mm]loss.east |- three.north)
+  {2nd Stage\\第2段階：局所的な水温補正};
+\node[font=\scriptsize,below=8mm of out] {破線：学習時の損失による更新};
 
-\begin{figure}[htbp]
-  \centering
-  \includegraphics[width=0.4\linewidth]{fig/対象地図.png}
-  \caption{評価対象とする千葉県房総半島周辺の海域（青枠内）．}
-  \label{fig:target-area}
+\end{tikzpicture}}
+\caption{提案手法の全体構成（再構成損失などの経路は本文に示す）}
+\label{fig:network}
 \end{figure}
 
-衛星観測データには，準回帰軌道衛星しきさい（GCOM-C）による空間分解能250~mのLevel~2 SSTプロダクト\cite{japanaerospaceexplorationagencyjaxaGCOMCSGLIL22018}と，静止気象衛星ひまわり8号・9号による空間分解能2kmのLevel~2 SSTプロダクト\cite{kuriharaSeaSurfaceTemperature2016}を使用する．
-GCOM-Cの観測データを高空間分解能のSST画像，ひまわり8号・9号の観測データを高頻度の時系列SST画像として利用する．
+\subsection{SST画像の前処理}
+衛星観測にはひまわり8号・9号の毎時Level~3 SSTデータ（緯度・経度の格子上に整理された観測データ）\cite{kuriharaSeaSurfaceTemperature2016}を用いる．北緯17度以上50度未満，東経117度以上150度未満の日本周辺を切り出し，0.02度間隔の1650$\times$1650画素の画像を作成する．水温をケルビンから摂氏温度に変換し，品質情報および海陸情報を基に観測できた海上画素を選ぶ．品質条件を満たさない海上画素も欠損として扱う．
 
-GCOM-Cとひまわり8号・9号によって，ほぼ同時刻に同一海域を観測したSST画像の例を図\ref{fig:sst-images-japan}に示す．
-図中の白色領域は，主に雲の影響によってSSTを取得できなかった欠損領域を表す．
-図\ref{fig:sst-images-japan}（a）のGCOM-C画像では，（b）のひまわり8号・9号画像よりも水温分布の細かな空間特徴を確認できる一方，両画像では観測範囲および欠損領域の分布が異なる．
-本研究では，このような両衛星の観測特性の違いを踏まえ，高空間分解能のGCOM-C画像と高頻度に取得できるひまわり画像を組み合わせて利用する．
+欠損を含むSST画像をネットワークに入力する際，欠損位置の値を0に設定すると，水温値のみから観測の有無を区別できない場合がある．そこで，SST画像と同じ空間サイズの画像を用意し，各画素で有効な水温が観測されている場合は1，観測されていない場合は0を設定する．この画像を二値マスク（Binary Mask）と呼ぶ．二値マスクをSST画像とともに用いることで，時系列画像の平均値の算出および再構成損失の計算に有効な観測画素を使用し，Generatorへ欠損位置の情報を与えることができる．
 
-\begin{figure}[tb]
-  \centering
-  \includegraphics[width=\linewidth]{fig/sst_images_japan.png}
-  \caption{GCOM-Cとひまわり8号・9号による日本周辺のSST観測例．
-  （a）GCOM-C（2026年7月11日01:54 UTC），
-  （b）ひまわり8号・9号（2026年7月11日01:50 UTC）．}
-  \label{fig:sst-images-japan}
-\end{figure}
+海洋シミュレーションにはJCOPE-T 1ks\cite{jcope1ks2025}の深度0 mの毎時水温データを用いる．約1 km間隔のデータを緯度・経度に基づくバイリニア補間（周囲4点の値を距離に応じて重み付けする補間方法）によってひまわりと同じ格子に変換する．第1段階の学習ではJCOPEのSSTを実データとし，第2段階ではJCOPE画像間のフロー特徴を使用する．学習には全域画像から切り出した256$\times$256画素の部分画像（パッチ）を用いる．
 
-また，前述の通り衛星観測データには雲による欠損が含まれており，欠損領域における真のSSTを直接得ることができないため，正解データには千葉県が保有するシミュレーションによって計算されたSSTデータを使用する予定である．使用するシミュレーションデータの種類および衛星観測データとの対応付け方法については，今後検討する．
+\subsection{第1段階のGANによる欠損補完}
+\subsubsection{基準SST画像の作成}
+対象時刻を$t$，画素位置を$p$，観測SSTを$T_s(p)$，二値マスクを$M_s(p)$とする．6時間間隔の9枚から，観測値が存在する時刻の水温のみを平均する．
+\begin{equation}
+ B_t(p)=\frac{\sum_{k=0}^{8}M_{t-6k}(p)T_{t-6k}(p)}
+ {\sum_{k=0}^{8}M_{t-6k}(p)} .
+ \label{eq:mean}
+\end{equation}
+時刻の添字の単位は時間であり，欠損値は和に含めない．分母が0となる画素には平均値が存在する最近傍画素の値を代入する．このように最も近い有効画素の値で欠損を埋める処理を最近傍補間という．こうして得た基準SSTを$\widetilde B_t$とする．Hiraharaらの短期平均推定ネットワークを，観測平均と最近傍補間に置き換えている．
 
-\section{オプティカルフローを用いた海面水温画像の欠損補完}
-
-本研究では，Hiraharaら\cite{hiraharaCloudFreeSeaSurfaceTemperatureImage2022}のAnomaly Inpainting Networkを基礎として，オプティカルフローに基づくPixel Propagationを生成器に導入する時系列SST画像の欠損補完手法を提案する．以下に，現時点で想定する提案手法の構成を示す．
-
-\subsection{基礎とするネットワーク}
-
-本研究が基礎とするHiraharaらのネットワーク構成\cite{hiraharaCloudFreeSeaSurfaceTemperatureImage2022}を図\ref{fig:hirahara-network}に示す．
-
-Hiraharaらの手法\cite{hiraharaCloudFreeSeaSurfaceTemperatureImage2022}は，短期平均SST画像を推定するAverage-estimation Networkと，SSTアノマリーの欠損を復元するAnomaly Inpainting Networkの二段階で構成される．
-Average-estimation Networkでは，時系列SST画像と長期平均SST画像から，雲による欠損を含まない短期平均SST画像を推定する．
-続くAnomaly Inpainting Networkでは，対象時刻のSST画像と推定した短期平均SST画像との差から得られる，欠損を含むSSTアノマリーを復元する．最後に，復元したSSTアノマリーを短期平均SST画像に加算することで，対象時刻のSST画像を生成する．
-
-提案手法では，この二段階構成を維持したまま，Anomaly Inpainting Networkの生成器に対して，オプティカルフローに基づいて伝播された時系列情報を追加する．Average-estimation Networkおよび識別器の基本構成については，Hiraharaらの手法\cite{hiraharaCloudFreeSeaSurfaceTemperatureImage2022}から変更しない予定である．
+\subsubsection{Generator 1による偏差推定}
+9時刻の観測SSTと基準SSTとの差から得られる偏差画像および二値マスクをGenerator 1へ入力する．チャネルとは，同じ位置にある水温値やマスク値などを区別して保持する画像の成分である．畳み込みは，カーネルと呼ばれる小さな範囲の重みを入力上で移動させ，各位置の加重和を求める処理である．カーネルを移動させる間隔をストライドと呼ぶ．Generator 1は$1\times1\times1$の畳み込みで偏差と二値マスクを1チャネルにまとめ，9時刻をチャネルとして，2次元のEncoder（特徴を抽出する部分）とDecoder（特徴から画像を復元する部分）からなるネットワークへ入力することで，対象時刻の偏差$\widehat A_t$を推定する．学習で扱う値の範囲を揃えるために正規化を行う．水温は0--35 ℃を$[-1,1]$に対応させ，入力偏差を$[-5,5]$ ℃に制限して正規化する．欠損位置の偏差入力は0とする．偏差の出力範囲は$\pm5$ ℃とする．摂氏温度の尺度に変換した偏差を基準SSTに加算して初期復元SSTを得る．
+\begin{equation}
+ R_t=\widetilde B_t+\widehat A_t.
+ \label{eq:stage1}
+\end{equation}
 
 
-\subsection{RAFTによる画素の移動推定}
+\subsubsection{Generator 1のネットワーク構成}
+Generator 1のEncoder--Decoder構造は，Hiraharaら\cite{hiraharaCloudFreeSeaSurfaceTemperatureImage2022}のAnomaly Inpainting Networkを参考に設計した．入力は9時刻の偏差画像と二値マスクであり，複数の学習標本をまとめて処理する単位をバッチと呼ぶ．入力を表す多次元配列（テンソル）からバッチ方向を省略すると$2\times9\times256\times256$のテンソルとなる．最初にカーネルサイズ$1\times1\times1$，ストライド$1\times1\times1$の3次元畳み込みを適用し，各時刻の偏差と二値マスクを1チャネルにまとめる．この出力の時間方向をチャネル方向に並べ替え，$9\times256\times256$の特徴としてEncoderに入力する．そのため，最初の3次元畳み込みでは異なる時刻の近傍を混合せず，続く2次元畳み込みで9時刻の特徴を合わせて処理する．
 
-対象時刻を$t$，その近傍時刻を$t'$とし，近傍時刻$t'$から対象時刻$t$へのオプティカルフローをRAFTによって推定する構成を想定している．
-ここで推定するオプティカルフローは，海水そのものの流速を直接表すものではなく，時系列SST画像間における画素の移動を表す．
+特徴マップとは，畳み込みによって得られた特徴の空間的な分布を表す配列である．活性化関数は，畳み込みなどの出力に非線形な変換を加える関数であり，本ネットワークでは主にELU（Exponential Linear Unit）を使用する．ELUは正の入力では入力値を返し，負の入力では指数関数に基づく負の値を返す．Encoderの各層の構成を表\ref{tab:encoder1}に示す．Encoderではストライド2の畳み込みを3回適用することにより，空間サイズを256から32へ段階的に縮小する．同時にチャネル数を32から256へ増やし，水温分布の空間的な特徴を抽出する．後半4層には拡張畳み込み（Dilated Convolution）を使用し，拡張率を2，4，8，16と段階的に増加させる．拡張畳み込みではカーネル内の参照画素の間隔を広げることにより，特徴マップのサイズを保ったまま広い範囲を参照できる．大きな欠損領域に対し，周囲の観測情報を利用するために用いる．
 
-RAFTのネットワーク構造は変更せず，推定されたオプティカルフローをPixel Propagationおよび生成器への入力情報として使用する予定である．
-これにより，単に同一座標の画素を時系列方向に参照するのではなく，局所的な空間特徴の移動先に対応する画素の情報を利用する．
+\begin{table}[htbp]
+\centering
+\caption{Generator 1のEncoderの構成}
+\label{tab:encoder1}
+\small
+\begin{tabular}{crrrrrl}
+\hline
+層 & カーネル & 拡張率 & ストライド & 出力ch & 空間サイズ & 活性化関数\\
+\hline
+1 & $5\times5$ & 1 & 1 & 32 & $256^2$ & ELU\\
+2 & $3\times3$ & 1 & 2 & 64 & $128^2$ & ELU\\
+3 & $3\times3$ & 1 & 1 & 64 & $128^2$ & ELU\\
+4 & $3\times3$ & 1 & 2 & 128 & $64^2$ & ELU\\
+5 & $3\times3$ & 1 & 1 & 128 & $64^2$ & ELU\\
+6 & $3\times3$ & 1 & 2 & 256 & $32^2$ & ELU\\
+7 & $3\times3$ & 2 & 1 & 256 & $32^2$ & ELU\\
+8 & $3\times3$ & 4 & 1 & 256 & $32^2$ & ELU\\
+9 & $3\times3$ & 8 & 1 & 256 & $32^2$ & ELU\\
+10 & $3\times3$ & 16 & 1 & 256 & $32^2$ & なし\\
+\hline
+\end{tabular}
+\end{table}
+
+Decoderの構成を表\ref{tab:decoder1}に示す．Encoderの出力である$256\times32\times32$の特徴を入力とし，2層の畳み込みとバイリニア補間による2倍のアップサンプリング（特徴マップの空間サイズを拡大する処理）を組み合わせて，元の空間サイズへ復元する．各段階でチャネル数を128，64，32，16へ減らす．最後の畳み込みで1チャネルの偏差画像を出力する．
+
+\begin{table}[htbp]
+\centering
+\caption{Generator 1のDecoderの構成}
+\label{tab:decoder1}
+\small
+\begin{tabular}{lrrrrl}
+\hline
+処理 & カーネル & ストライド & 出力ch & 空間サイズ & 活性化関数\\
+\hline
+畳み込み2層 & $3\times3$ & 1 & 128 & $32^2$ & ELU\\
+2倍アップサンプリング & -- & -- & 128 & $64^2$ & --\\
+畳み込み2層 & $3\times3$ & 1 & 64 & $64^2$ & ELU\\
+2倍アップサンプリング & -- & -- & 64 & $128^2$ & --\\
+畳み込み2層 & $3\times3$ & 1 & 32 & $128^2$ & ELU\\
+2倍アップサンプリング & -- & -- & 32 & $256^2$ & --\\
+畳み込み2層 & $3\times3$ & 1 & 16 & $256^2$ & ELU\\
+畳み込み1層 & $3\times3$ & 1 & 1 & $256^2$ & なし\\
+\hline
+\end{tabular}
+\end{table}
+
+Hiraharaらの設計に従い，EncoderとDecoderの2次元畳み込みでは反射パディングを使用する．パディングとは，畳み込み時に画像の周囲へ画素を追加する処理である．画像の端部の値を反射して拡張するため，画像周囲に0を追加した場合に生じる急激な値の変化を避けられる．活性化関数にはELU（Exponential Linear Unit）を使用し，Encoderの最終層およびDecoderの出力層には活性化関数を適用しない．ELUは負の入力に対しても値を出力するため，基準水温からの正負の偏差の特徴を処理できる．Decoderの最終出力はクリッピング（指定範囲を超えた値を上下限に置き換える処理）によって$[-1,1]$に制限し，5 ℃を乗じることで摂氏温度の偏差へ変換する．
+
+\subsubsection{Discriminator 1と損失関数}
+Discriminator 1は，JCOPEのSST画像を実データ，復元画像を生成データとして画像全体の識別を行う．
+Discriminator 1の構成は，Hiraharaら\cite{hiraharaCloudFreeSeaSurfaceTemperatureImage2022}のDiscriminatorを参考に設計した．本研究で使用する7層の2次元畳み込みの構成を表\ref{tab:disc1}に示す．入力は1チャネルの256画素四方のSST画像である．最初の6層ではカーネルサイズ$5\times5$，ストライド2，パディング2を使用し，空間サイズを4画素四方まで縮小する．最終層では$4\times4$の畳み込みを適用して1個の識別スコアを得る．各畳み込み層にはスペクトル正規化（重み行列の最大特異値を基準に重みを正規化する処理）を適用し，Discriminatorの学習を安定させる．最終層を除いてLeaky ReLUを用いる．ReLU（Rectified Linear Unit）は正の入力はそのまま，負の入力は0として出力する活性化関数である．Leaky ReLUでは負の入力に一定の係数を掛けて出力し，負の傾きを0.2とする．最終出力をロジット（確率への変換前の識別スコア）とし，損失関数ではシグモイド関数による0から1の値への変換に対応する計算を行う．
+
+\begin{table}[htbp]
+\centering
+\caption{Discriminator 1の構成}
+\label{tab:disc1}
+\small
+\begin{tabular}{crrrrl}
+\hline
+層 & カーネル & ストライド & 出力ch & 空間サイズ & 活性化関数\\
+\hline
+1 & $5\times5$ & 2 & 64 & $128^2$ & Leaky ReLU\\
+2 & $5\times5$ & 2 & 128 & $64^2$ & Leaky ReLU\\
+3 & $5\times5$ & 2 & 256 & $32^2$ & Leaky ReLU\\
+4 & $5\times5$ & 2 & 256 & $16^2$ & Leaky ReLU\\
+5 & $5\times5$ & 2 & 256 & $8^2$ & Leaky ReLU\\
+6 & $5\times5$ & 2 & 512 & $4^2$ & Leaky ReLU\\
+7 & $4\times4$ & 1 & 1 & $1^2$ & なし\\
+\hline
+\end{tabular}
+\end{table}
+
+再構成損失には，観測画素での正規化SSTのL2ノルム（画素ごとの誤差を二乗し，その総和の平方根を求めた値）を使用する．ミニバッチ（1回の重み更新に用いる標本のまとまり）の画像数を$n$とすると，
+\begin{equation}
+ L_{\mathrm{rec},1}=\frac{1}{n}\sum_{i=1}^{n}
+ \|M_i\odot(R_i^{\mathrm{norm}}-T_i^{\mathrm{norm}})\|_2 .
+\end{equation}
+ここで$\odot$は画素ごとの積を表す．Discriminator 1の実データと判定する確率を$D_1$，正規化復元画像を$R$，正規化JCOPE画像を$J$とし，損失を次式で表す．
+\begin{align}
+ L_{D,1}&=-\mathbb{E}[\log D_1(J)]-\mathbb{E}[\log(1-D_1(R))],\\
+ L_{G,1}&=10L_{\mathrm{rec},1}+0.1\mathbb{E}[\log(1-D_1(R))].
+\end{align}
+$\mathbb{E}$は該当する出力の平均である．二値マスクによって再構成損失の計算位置を指定し，自然な雲欠損を含む画像を使用する．
+
+\subsection{RAFTによる時系列画像間の移動推定}
+対象時刻の54時間前から6時間後までの11枚を利用する．学習済みの第1段階のGeneratorへ与える9枚の入力範囲を1時刻ずつずらすことで，前・対象・後の3枚の初期復元SST $R_{t-6}$，$R_t$，$R_{t+6}$を得る．この3枚から前の時刻から対象時刻へのフロー$F^-$と，対象時刻から後の時刻へのフロー$F^+$を推定する．
+
+RAFTへの入力はSSTを0--35 ℃でクリップし，0--255に変換した値を3チャネルに複製した画像とする．物体を人工的に移動させた画像対と対応する変位を含む学習用データセットFlyingChairsで学習済みのRAFTの重み（ネットワーク内の学習パラメータ）を固定し，反復回数を4とする．水平変位$u$，垂直変位$v$，移動量の大きさを組み合わせた特徴を
+\begin{equation}
+ \Phi(F)=\frac{1}{32}\left(u,v,\sqrt{u^2+v^2+10^{-8}}\right)
+ \label{eq:flow}
+\end{equation}
+とする．変位の単位は画素/6時間であり，32は学習に用いる尺度を調整する係数である．
+
+\subsection{JCOPEのフロー特徴の学習}
+2025年のJCOPEのSST画像を6時間間隔で選び，年内の隣接1,459組についてフローを推定する．1650画素四方の画像を256画素四方の重複する領域に切り出し，RAFTによって推定したフローを重複領域で重み付き平均する．フロー推定の入力に限り欠損値を最近傍補間し，元の両時刻と移動先が有効な画素を統計に用いる．
+
+フローの局所的な分布を特徴として抽出するため，畳み込みオートエンコーダ（Autoencoder）を学習する．Autoencoderは，入力をEncoderでより小さな特徴表現に変換し，Decoderで入力を再構成できるように学習するネットワークである．Encoderは水平変位，垂直変位および移動量からなる3チャネルを入力とし，2層の畳み込みによって8チャネルの特徴を出力する．Decoderはアップサンプリングと畳み込みによってフローを再構成する．有効画素での絶対誤差の平均を損失として学習する．パディングを用いないため，256画素四方の入力に対しEncoder出力は62画素四方，Decoder出力は242画素四方となる．Decoder出力は対応する入力範囲と比較する．
 
 
-\subsection{オプティカルフローに基づくPixel Propagation}
+表\ref{tab:autoencoder}にAutoencoderの構成を示す．Encoderの2層はいずれもカーネルサイズ$4\times4$，ストライド2とし，第1層にLeaky ReLU（負の傾き0.1）を用いる．Encoderの一つの特徴が参照する入力範囲（受容野）は10画素四方であり，隣接する特徴の間隔は4画素である．Decoderはバイリニア補間で2倍に拡大した後に$3\times3$の畳み込みを行う処理を2回繰り返す．第1回の畳み込みにLeaky ReLUを使用する．フローの正負の値を保持するため，EncoderとDecoderの出力層には活性化関数を適用しない．
 
-Pixel Propagationでは，近傍時刻において観測されているSSTアノマリーの画素を，RAFTによって推定されたオプティカルフローに沿って対象時刻の座標へ伝播させる．
-これにより，対象時刻では雲によって欠損している領域についても，近傍時刻の対応位置で観測されたSST情報を復元に利用できるようにする．
+\begin{table}[htbp]
+\centering
+\caption{JCOPEフロー特徴抽出用Autoencoderの構成}
+\label{tab:autoencoder}
+\small
+\begin{tabular}{llrrrrl}
+\hline
+ & 処理 & カーネル & ストライド & 出力ch & 空間サイズ & 活性化関数\\
+\hline
+Encoder & 畳み込み & $4\times4$ & 2 & 16 & $127^2$ & Leaky ReLU\\
+ & 畳み込み & $4\times4$ & 2 & 8 & $62^2$ & なし\\
+Decoder & 2倍拡大 & -- & -- & 8 & $124^2$ & --\\
+ & 畳み込み & $3\times3$ & 1 & 16 & $122^2$ & Leaky ReLU\\
+ & 2倍拡大 & -- & -- & 16 & $244^2$ & --\\
+ & 畳み込み & $3\times3$ & 1 & 3 & $242^2$ & なし\\
+\hline
+\end{tabular}
+\end{table}
 
-ただし，伝播元となる画素自体が雲によって欠損している場合や，画像の外部から移動してきた領域については，有効なSST情報を伝播できない．
-そこで，SSTアノマリーとともに各画素の観測状態を表す欠損マスクを伝播させ，伝播された画素が有効であるかを表す伝播マスクを生成する．
+学習後のEncoderを$E$とする．各月$m$のフローについて，特徴$z_{i,c}(p)=E(32\Phi(F_i))_c(p)$の位置$p$，チャネル$c$ごとの平均と標準偏差（各値が平均からどの程度ばらつくかを表す量）を求める．
+\begin{align}
+ \mu_{m,c}(p)&=\frac{1}{N_m(p)}\sum_{i\in V_m(p)}z_{i,c}(p),\\
+ \sigma_{m,c}(p)&=\sqrt{\frac{1}{N_m(p)}\sum_{i\in V_m(p)}
+ (z_{i,c}(p)-\mu_{m,c}(p))^2}.
+\end{align}
+$V_m(p)$は各特徴の受容野内のフローが有効な標本の集合，$N_m(p)$はその数である．1650画素四方の入力から411$\times$411画素の特徴を得る．月別・位置別の統計を作成し，第2段階のGeneratorの学習に使用する．
+
+\subsection{第2段階のGeneratorによる局所的な水温補正}
+Generator 2には初期復元SSTの3枚と2組のフロー特徴をチャネル方向に結合した9チャネルの画像を入力する．SSTは35で割る．ネットワークは3層の畳み込みからなり，チャネル数を9，32，32，1の順に変換する．第1層と第2層の活性化関数にはReLUを使用する．
 
 
-\subsection{生成器へのオプティカルフロー情報の導入}
+Generator 2の構成を表\ref{tab:gen2}に示す．各畳み込みのカーネルサイズは$3\times3$，ストライドは1である．第1段階で既に得られている水温分布に対して局所的な補正を行うため，空間サイズを大きく縮小するEncoder--Decoderは用いず，3層の畳み込みで水温補正案を推定する．パディングを用いないため，畳み込み3層によって空間サイズは256から250へ縮小する．出力層の重みとバイアス（加重和に加える定数）は0で初期化し，学習開始時の補正量を0とする．
 
-提案手法では，対象時刻の欠損を含むSSTアノマリーおよび欠損マスクに加えて，近傍時刻から伝播されたSSTアノマリー，伝播マスク，ならびにオプティカルフローを生成器へ入力する．
-これらの情報を入力チャネル方向に結合し，Anomaly Inpainting Networkの生成器によって欠損領域を復元する．
+\begin{table}[htbp]
+\centering
+\caption{Generator 2の構成}
+\label{tab:gen2}
+\begin{tabular}{crrrl}
+\hline
+層 & カーネル & 出力ch & 空間サイズ & 活性化関数\\
+\hline
+入力 & -- & 9 & $256^2$ & --\\
+1 & $3\times3$ & 32 & $254^2$ & ReLU\\
+2 & $3\times3$ & 32 & $252^2$ & ReLU\\
+3 & $3\times3$ & 1 & $250^2$ & なし\\
+\hline
+\end{tabular}
+\end{table}
 
-この構成により，生成器は各位置に伝播された情報の有効性を学習し，近傍時刻に観測された局所的な空間特徴を利用して欠損領域を復元することが期待される．
+Generator 2が出力する水温補正案を$P_t$，9$\times$9画素の局所平均を$\overline P_t$とする．局所平均との差から補正量を求めることで，一様な水温変化を抑える．
+\begin{align}
+ \Delta T_t &=2\tanh(P_t-\overline P_t),\\
+ \widehat T_t&=R_t+\Delta T_t .
+ \label{eq:final}
+\end{align}
+ここで$\tanh$は双曲線正接関数であり，入力を$-1$から1の間の値に変換する．補正量の範囲は$\pm2$ ℃である．畳み込みと局所平均はパディングを用いずに計算し，256画素四方のうち中央242画素四方を補正する．外周7画素は初期復元値を使用する．観測画素と欠損画素の双方を補正対象とし，観測値との整合性を再構成損失によって保つ．
 
-初期段階では，HiraharaらのAnomaly Inpainting Network\cite{hiraharaCloudFreeSeaSurfaceTemperatureImage2022}で使用されている再構成損失と，Adversarial Physical Model Loss\cite{hiraharaDenoisingInpaintingSea2020}を引き続き使用し，識別器には変更を加えない方針とする．
-すなわち，本研究における主な変更点は，オプティカルフローに基づくPixel Propagationと，その結果を生成器の入力として利用する点である．
+\subsection{第2段階のDiscriminatorと損失関数}
+補正後の画像$\widehat T_t$を用いてRAFTで前後2組のフローを再推定する．このフロー特徴を生成データ，同月のJCOPEフロー特徴を実データとして，局所領域ごとに実データらしさを識別するPatchGAN型のDiscriminatorを学習する．PatchGANは画像内の各局所領域に対する識別結果を空間的な配列として出力する構成である．
 
-\section{まとめと今後の計画}
 
-本研究では，沿岸域における海流や渦などの海洋物理現象に伴う局所的な空間特徴の移動を考慮し，その形状や位置を保持した高空間分解能SST画像の欠損補完を目的とする．
-SST画像の欠損補完に関する従来手法とオプティカルフロー推定手法について整理し，HiraharaらのAnomaly Inpainting Network\cite{hiraharaCloudFreeSeaSurfaceTemperatureImage2022}にRAFTによるオプティカルフローとPixel Propagationを導入する手法を検討した．
-提案手法では，近傍時刻で観測されたSST情報をオプティカルフローに沿って対象時刻へ伝播させ，伝播されたSSTアノマリー，伝播マスクおよびオプティカルフローを生成器の入力として利用する．
+第2段階のDiscriminatorの構成を表\ref{tab:disc2}に示す．入力は式\ref{eq:flow}で表す3チャネルのフロー特徴である．第1，2層ではカーネルサイズ$4\times4$，ストライド2，第3，4層では$3\times3$，ストライド1とし，すべての層でゼロパディング1を使用する．第3層までLeaky ReLU（負の傾き0.2）を適用する．256画素四方の入力に対し64画素四方の識別スコアを出力するため，フローの局所的な分布に対して敵対的損失を計算できる．第1段階のDiscriminatorが画像全体に対して1個の値を出力する点と異なる．第1--3層の活性化後の特徴をFeature Matching Loss（実データと生成データの中間特徴を近づける損失）にも使用する．
 
-現時点では，提案手法の全体構成と各処理の役割を整理した段階であり，ネットワークの実装および実験による有効性の検証には至っていない．
-今後は，まずGCOM-C，ひまわり8号・9号およびシミュレーションによるSSTデータを収集し，対象期間と海域の切り出し，時刻および空間解像度の対応付け，欠損マスクの作成など，学習と評価に必要なデータセットの整備を行う．
-また，提案手法との比較対象を用意するため，基礎とするHiraharaらの手法\cite{hiraharaCloudFreeSeaSurfaceTemperatureImage2022}を実装し，既存手法の再現を行う．
+\begin{table}[htbp]
+\centering
+\caption{Discriminator 2の構成}
+\label{tab:disc2}
+\small
+\begin{tabular}{crrrrl}
+\hline
+層 & カーネル & ストライド & 出力ch & 空間サイズ & 活性化関数\\
+\hline
+1 & $4\times4$ & 2 & 32 & $128^2$ & Leaky ReLU\\
+2 & $4\times4$ & 2 & 64 & $64^2$ & Leaky ReLU\\
+3 & $3\times3$ & 1 & 64 & $64^2$ & Leaky ReLU\\
+4 & $3\times3$ & 1 & 1 & $64^2$ & なし\\
+\hline
+\end{tabular}
+\end{table}
 
-次に，時系列SST画像へRAFTを適用し，推定されたオプティカルフローが局所的な空間特徴の移動を適切に捉えられるかを可視化して確認する．
-その後，推定したフローに基づくPixel Propagationと伝播マスクの生成処理を実装し，伝播情報をAnomaly Inpainting Networkの生成器へ入力できるようにネットワークを拡張する．
-特に，雲による欠損がフロー推定に与える影響や，伝播元となる観測画素が存在しない場合の扱いについて検討する．
+再構成損失には摂氏温度での観測画素の絶対誤差の平均を用いる．観測画素数を$N$とすると，
+\begin{equation}
+ L_{\mathrm{rec},2}=\frac{1}{N}\sum_p M_t(p)|\widehat T_t(p)-T_t(p)|.
+\end{equation}
+実データ・生成データのフロー特徴を$X,Y$，Discriminator 2の実データと判定する確率を$D_2$とする．敵対的損失は以下のとおりである．
+\begin{align}
+ L_{D,2}&=-\mathbb{E}[\log D_2(X)]-\mathbb{E}[\log(1-D_2(Y))],\\
+ L_{\mathrm{adv},2}&=-\mathbb{E}[\log D_2(Y)].
+\end{align}
+また，Discriminatorの3層の中間特徴を標本・空間方向に平均し，チャネルごとの実データ・生成データの特徴の二乗差を層ごとに平均するFeature Matching Lossを$L_{\mathrm{FM}}$とする．過大な補正を抑える損失として$L_{\mathrm{res}}=\mathbb{E}[(\Delta T_t)^2]$を用いる．
 
-最終的には，作成したデータセットを用いて提案手法を学習し，従来手法との比較実験を行う．水温値の復元誤差に加えて，海洋物理現象に伴う局所的な空間特徴の形状や位置がどの程度保持されているかを定量的および定性的に評価する．
-また，Hiraharaらの手法\cite{hiraharaCloudFreeSeaSurfaceTemperatureImage2022}，オプティカルフローとPixel Propagationを追加した手法，さらに伝播マスクを追加した手法を比較し，各要素が復元結果に与える効果を検証することで，沿岸域のSST画像欠損補完に対する提案手法の有効性を明らかにする．
+月別特徴損失では，補正後の2組のフロー特徴を固定Encoderに入力し，対象月の参照統計との標準化差を求める．標準化差は，特徴の値から参照平均を引き，参照標準偏差で割ることで，特徴ごとのばらつきを考慮した差を表す．参照統計をパッチの位置に合わせて補間し，有効件数8未満の格子を除外する．
+\begin{align}
+ q_c(p)&=\frac{E(32Y)_c(p)-\mu_{m,c}(p)}
+ {\max(\sigma_{m,c}(p),0.001)},\\
+ \rho(q)&=\begin{cases}q^2/2&(|q|<1),\\ |q|-1/2&(|q|\geq1).\end{cases}
+\end{align}
+Smooth L1損失は誤差の絶対値が小さい領域では二乗誤差，大きい領域では絶対誤差に比例する損失である．ここでは上式の$\rho(q)$を有効格子・チャネル・2組のフローで平均した値を$L_{\mathrm{month}}$とする．Generator 2の損失は次式である．
+\begin{equation}
+ \begin{aligned}
+ L_{G,2}={}&L_{\mathrm{rec},2}+0.1L_{\mathrm{adv},2}+0.1L_{\mathrm{FM}}\\
+ &+0.01L_{\mathrm{res}}+0.1L_{\mathrm{month}}.
+ \end{aligned}
+\end{equation}
+係数は本研究の実験設定である．第2段階の学習ではGenerator 2とDiscriminator 2を更新し，第1段階のGenerator，RAFTおよびEncoderの重みを固定する．勾配とは損失がパラメータの変化に対してどの方向にどの程度変化するかを表す微分値であり，逆伝播によって各層へ伝える．固定RAFTを介して補正後のフローに対する損失の勾配をGenerator 2に伝え，水温補正量を学習する．
 
-\bibliography{bibtex.bib}
-\bibliographystyle{tipsj}
+\section{使用データと学習条件}
+本学習の対象期間を2025年1--12月とする．エポックとは学習用の標本全体を一巡する単位であり，バッチサイズは一度の更新に用いる標本数を表す．学習率は1回の更新で重みを変化させる大きさを調整する係数である．最適化手法には勾配の移動平均などを利用してパラメータごとの更新量を調整するAdamを用いる．使用データと学習条件を表\ref{tab:data}，表\ref{tab:train}に示す．観測時刻に不足がある期間も含まれるため，必要な時系列画像がそろう候補を使用する．学習パッチは陸を含まない海上領域を対象とする．第1段階の索引作成時は対象時刻の欠損率50\%以下を条件とする．第2段階では11時刻の履歴がそろい，対象時刻に観測画素と欠損画素が共存する候補を使用する．
 
+\begin{table}[tbp]
+\centering
+\caption{使用データセット}
+\label{tab:data}
+\begin{tabular}{lll}
+\hline
+データ & 対象期間 & 用途\\
+\hline
+ひまわりSST & 2025年1--12月 & 本学習\\
+JCOPE-T 1ks & 2025年1--12月 & 実データ・月別特徴\\
+\hline
+\end{tabular}
+\end{table}
+
+\begin{table}[tbp]
+\centering
+\caption{本実験の学習条件}
+\label{tab:train}
+\small
+\begin{tabular}{lccc}
+\hline
+項目 & 第1段階 & Autoencoder & 第2段階\\
+\hline
+エポック数 & 20 & 10 & 20\\
+パッチサイズ & $256^2$ & $256^2$ & $256^2$\\
+バッチサイズ & 32 & 8 & 1\\
+最適化手法 & Adam & Adam & Adam\\
+学習率（Generator） & $10^{-4}$ & $10^{-3}$ & $10^{-4}$\\
+学習率（Discriminator） & $10^{-8}$ & -- & $10^{-4}$\\
+\hline
+\end{tabular}
+\end{table}
+
+第2段階の実装確認には2025年および2026年の各4--6月から月ごとに128件を抽出した計768件を用い，10エポック学習した．本実験では2025年の全対象候補から新たに第2段階を20エポック学習する．本学習に使用する第2段階の重みは新たに学習する．
+
+\section{まとめと今後の課題}
+本研究では，局所的な空間構造を考慮したSST画像の欠損補完を目的として，二段階のGANを構築した．第1段階では9時刻の観測平均と偏差推定を用いて初期復元画像を作成し，第2段階では前後時刻から取得したオプティカルフローとJCOPEの月別・位置別特徴統計に基づいて水温補正量を学習する．
+
+現時点では，提案手法の各ネットワークと学習処理を実装し，学習の動作確認を進めている．今後は第2段階の本学習を行い，補正後の時系列SST画像と局所的な空間構造について検討する．
+
+\clearpage
+\bibliography{bibtex}
+\bibliographystyle{unsrt}
 \end{document}
-

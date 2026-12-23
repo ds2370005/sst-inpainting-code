@@ -257,3 +257,30 @@ def test_main_year_cache(cached,tmp_path):
     m['stage1'][0]['times'][-1]='2026-01-01T00:00:00'
     with pytest.raises(ValueError):
         check_rows(m['stage1'])
+
+
+def test_main_prepared_output(tmp_path, monkeypatch):
+    from src.train.main_monthly_gan import prepare_output
+    from src.train import seasonal_gan
+    identity = dict(signature={}, references={'encoder.pth':'hash'})
+    a = SimpleNamespace(output=tmp_path, resume=True, epochs=20)
+    (tmp_path/'main_inputs.json').write_text(json.dumps(identity))
+    (tmp_path/'monthly_samples.json').write_text('{}')
+    (tmp_path/'encoder.pth').write_bytes(b'prepared')
+    prepare_output(a,identity,True)
+    prepare_output(a,identity,True)
+    def reached_cache(args):
+        raise StopIteration
+    monkeypatch.setattr(seasonal_gan,'cache_year',reached_cache)
+    with pytest.raises(StopIteration):
+        seasonal_gan.run(a)
+    a.epochs=10
+    with pytest.raises(ValueError):
+        prepare_output(a,identity,True)
+    (tmp_path/'config.json').unlink()
+    (tmp_path/'gan.pth').touch()
+    with pytest.raises(ValueError):
+        prepare_output(a,identity,True)
+    fresh=SimpleNamespace(output=tmp_path/'new',resume=True,epochs=20)
+    prepare_output(fresh,identity,False)
+    assert (fresh.output/'config.json').is_file()

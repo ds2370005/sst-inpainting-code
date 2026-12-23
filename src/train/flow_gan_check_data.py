@@ -240,7 +240,9 @@ def validate_cache(config):
             continue
         if not rows:raise ValueError(f'{kind}が空です')
         if len({r['path'] for r in rows})!=len(rows):raise ValueError('重複したキャッシュがあります')
-        for row in rows:
+        for index,row in enumerate(rows,1):
+            if index==1 or index%1000==0 or index==len(rows):
+                print(f'保存済みデータ検査 {kind} {index}/{len(rows)}',flush=True)
             path=root/row['path']
             if root.resolve() not in path.resolve().parents:raise ValueError('キャッシュ外の参照は使用しません')
             if digest(path)!=row['sha256']:raise ValueError(f'キャッシュの内容が変化しています: {path}')

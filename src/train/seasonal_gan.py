@@ -53,7 +53,9 @@ def train(a,encoder,files):
     for s in {target_month(row) for row in rows}:
         with np.load(a.output/f'{s}.npz') as z:
             stats[s]=dict(z)
-    for row in rows:
+    for index,row in enumerate(rows,1):
+        if index==1 or index%5000==0 or index==len(rows):
+            print(f'学習前のファイル照合 {index}/{len(rows)}',flush=True)
         if digest(a.stage1/row['path'])!=row['sha256']:
             raise ValueError(f"第1段階キャッシュ不一致: {row['path']}")
     model=FlowGANRefiner(valid_only=True).to(a.device)
@@ -136,10 +138,15 @@ def train(a,encoder,files):
                    dopt=dopt.state_dict(),history=history)
 
 
-def run(a):
-    torch.manual_seed(42)
+def run_settings(a):
     settings={k:str(v) for k,v in vars(a).items() if k not in ('resume','phase','device')}
     settings['method']='monthly_B_valid_v2'
+    return settings
+
+
+def run(a):
+    torch.manual_seed(42)
+    settings=run_settings(a)
     dest=a.output/'config.json'
     if a.output.exists() and any(a.output.iterdir()):
         if not a.resume or not dest.exists() or json.loads(dest.read_text())!=settings:
