@@ -108,6 +108,7 @@ def verify_arrays(kind,arrays):
 def prepare_cache(config,device,resume=False):
     paths=config['paths'];sampling=config['sampling'];root=Path(paths['data_root'])
     sim_root=Path(paths['simulation_root']);out=Path(paths['cache_dir'])
+    main = sampling.get('scope')=='main_2025'
     sig=signature(config);sid=fingerprint(sig)
     if out.exists():
         if not resume:raise FileExistsError(f'キャッシュは存在します。続行には--resume: {out}')
@@ -118,7 +119,7 @@ def prepare_cache(config,device,resume=False):
             print('完成済みキャッシュを検査して再利用します',flush=True);return prior
     else:out.mkdir(parents=True)
     manifest=dict(format=FORMAT,status='running',signature=sig,signature_id=sid,
-                  stage1=[],real=[],monthly={},scope='implementation_training_not_held_out_evaluation')
+                  stage1=[],real=[],monthly={},scope='main_2025' if main else 'implementation_training_not_held_out_evaluation')
     write_json(out/'manifest.json',manifest)
     began=time.perf_counter();timings={}
     def store_record(kind,path,meta,arrays=None):
@@ -169,12 +170,17 @@ def prepare_cache(config,device,resume=False):
                     store_record('stage1',path,meta,arrays)
                 else:store_record('stage1',path,meta)
                 accepted+=1
-                if accepted==1 or accepted%16==0:
+                if accepted==1 or accepted%(500 if main else 16)==0:
                     print(f'[衛星 {month}] 採用={accepted} 検査={checked}/{len(candidates)}',flush=True)
                     write_json(out/'manifest.json',manifest)
             manifest['monthly'][month]=dict(kind='stage1',accepted=accepted,candidates=len(candidates),excluded=dict(skips))
             write_json(out/'manifest.json',manifest)
+            if main:
+                print(f'[衛星 {month}] 候補={len(candidates)} 採用={accepted} 除外={dict(skips)}',flush=True)
+                continue
             if not accepted:raise ValueError(f'{month}の衛星サンプルが0件です。期間を黙って省略せず停止します')
+        if main and not manifest['stage1']:
+            raise ValueError('2025年の学習対象がありません')
         # 第1段階のGPUメモリを解放してからRealを作る。
         del stage1
         if str(device).startswith('cuda'):torch.cuda.empty_cache()
@@ -230,6 +236,8 @@ def validate_cache(config):
         raise ValueError('未完成、または構成の異なるキャッシュです')
     for kind,month_key in (('stage1','satellite_months'),('real','real_months')):
         rows=manifest[kind]
+        if kind=='real' and not config['sampling'][month_key] and config['sampling'].get('scope')=='main_2025':
+            continue
         if not rows:raise ValueError(f'{kind}が空です')
         if len({r['path'] for r in rows})!=len(rows):raise ValueError('重複したキャッシュがあります')
         for row in rows:

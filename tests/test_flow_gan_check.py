@@ -239,3 +239,21 @@ def test_same_as_rejects_replaced_samples(tmp_path, monkeypatch):
     with pytest.raises(SystemExit):
         runner.main()
     assert len(calls) == 1
+
+
+def test_main_year_cache(cached,tmp_path):
+    from src.train.main_monthly_gan import MONTHS, check_rows, check_baseline
+    cached['paths']['cache_dir']=str(tmp_path/'main')
+    cached['sampling'].update(scope='main_2025',satellite_months=MONTHS,
+                              real_months=[],satellite_per_month=0)
+    m=prepare_cache(cached,'cpu')
+    assert len(m['stage1'])==2 and not m['real']
+    assert m['monthly']['2025-11']['accepted']==0
+    assert prepare_cache(cached,'cpu',resume=True)==m
+    check_rows(m['stage1'])
+    check_baseline(dict(epoch=20,config=dict(data=dict(training_months=MONTHS))))
+    with pytest.raises(ValueError):
+        check_baseline(dict(epoch=20,config=dict(data=dict(training_months=MONTHS+['2026-01']))))
+    m['stage1'][0]['times'][-1]='2026-01-01T00:00:00'
+    with pytest.raises(ValueError):
+        check_rows(m['stage1'])
