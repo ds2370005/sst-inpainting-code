@@ -1,0 +1,58 @@
+import numpy as np
+import torch
+from visualize.evaluate_monthly_gan import sea_mask, covariance, spectrum, EDGES, Results,reconstruct
+
+
+def test_mask_pairs():
+    a=np.arange(100,dtype=float).reshape(10,10)
+    land=a%5==0
+    ocean=sea_mask(land,a%2==0,a%2==1)
+    a[land]=np.nan
+    c,n=covariance([a],ocean,3)
+    z=a-np.nanmean(a)
+    assert n[4,5]==(ocean[1:,2:]&ocean[:-1,:-2]).sum()
+    np.testing.assert_allclose(c[0,4,5],np.nanmean(z[1:,2:]*z[:-1,:-2]))
+    a[land]=1e9
+    np.testing.assert_allclose(c,covariance([a],ocean,3)[0])
+
+
+def test_domain_peak():
+    a=np.broadcast_to(np.sin(np.arange(1650)*2*np.pi/10),(1650,1650))
+    mask=np.ones(a.shape,bool)
+    mask[100:650,300:900]=False
+    p,q=spectrum([a,2*a],mask,2,2)
+    np.testing.assert_allclose(q,4*p)
+    assert abs(EDGES[p.argmax()]-.05)<.006
+    assert abs(p.sum()*.005-.5)<.01
+
+
+def test_weighted_rmse(tmp_path):
+    r=Results()
+    for m,e in [('01',1),('01',2),('02',3)]:
+        r.point('2026-'+m,'cloud',np.array([e,0]))
+    assert r.count['all','all']==3 and r.sse['all','cloud'][0]==14
+    r.frame('2026-01',np.ones((2,len(EDGES)-1)))
+    r.save(tmp_path)
+    assert (tmp_path/'psd.png').exists()
+
+
+def test_coast():
+    class Model:
+        anomaly_scale=1
+        def __call__(self,x,m,b):
+            return b[:,:,0]*0
+    class Stage:
+        model=Model()
+    ocean=np.ones((310,300),bool)
+    ocean[100:150]=False
+    v=np.full((11,*ocean.shape),20,dtype='f')
+    v[:,~ocean]=np.nan
+    v[:,180,180]=np.nan
+    def raft(x,y):
+        return torch.cat([x-y,y-x],1)
+    def ref(x,f,d):
+        return None,torch.ones_like(x[:,:1]),None
+    pair=reconstruct(Stage(),raft,ref,v,ocean,'cpu',2)
+    assert np.isnan(pair[:,~ocean]).all()
+    np.testing.assert_allclose(pair[:,180,180],[20,21])
+    assert pair[0,0,0]==pair[1,0,0]
