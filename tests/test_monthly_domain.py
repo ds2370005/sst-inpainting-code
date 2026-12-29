@@ -56,3 +56,19 @@ def test_coast():
     assert np.isnan(pair[:,~ocean]).all()
     np.testing.assert_allclose(pair[:,180,180],[20,21])
     assert pair[0,0,0]==pair[1,0,0]
+
+
+def test_himawari_frequency_limit(tmp_path):
+    from visualize.evaluate_monthly_gan import frequency_edges
+    dy=111.195*.02
+    dx=dy*np.cos(np.deg2rad(33.5))
+    edges=frequency_edges(dy,dx)
+    assert len(edges)==45 and edges[-1]==.220 and edges[-1]<.5/dy<.225
+    a=np.broadcast_to(np.sin(np.arange(1650)*2*np.pi/10)[:,None],(1650,1650))
+    p=spectrum([a,a],np.ones(a.shape,bool),dy,dx)
+    assert p.shape==(2,44)
+    assert abs(edges[p[0].argmax()] - 1/(10*dy))<.005
+    result=Results(edges)
+    result.frame('2026-01',p)
+    result.save(tmp_path)
+    assert len((tmp_path/'psd.csv').read_text().splitlines())==89

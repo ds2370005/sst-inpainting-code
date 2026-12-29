@@ -49,7 +49,18 @@ def covariance(data, mask, lag):
     return np.stack(result),count
 
 
+def frequency_edges(dy,dx):
+    """両軸のナイキスト周波数以下に収まる完全な帯域だけを使う。"""
+    if not np.isfinite([dy,dx]).all() or min(dy,dx)<=0:
+        raise ValueError('緯度・経度の格子間隔が不正です')
+    edges=EDGES[EDGES<=.5/max(dy,dx)]
+    if len(edges)<2:
+        raise ValueError('格子間隔に対してPSDの周波数幅が大きすぎます')
+    return edges
+
+
 def spectrum(images,mask,dy,dx,lag=256):
+    edges=frequency_edges(dy,dx)
     cov,count=covariance(images,mask,lag)
     # 遠いラグの打ち切りによる振動を軽減する。負の推定値はそのまま記録する。
     offsets=np.arange(-lag,lag+1)
@@ -59,10 +70,8 @@ def spectrum(images,mask,dy,dx,lag=256):
         raise ValueError('自己共分散に必要な海洋画素対が不足しています')
     ps=fft.fft2(fft.ifftshift(cov*window,axes=(-2,-1))).real/(2*lag+1)**2
     freq=np.hypot(fft.fftfreq(2*lag+1,dy)[:,None],fft.fftfreq(2*lag+1,dx))
-    if EDGES[-1]>.5/max(dx,dy):
-        raise ValueError('周波数上限を確認してください')
     # 平均除去後の窓による直流への漏れも最初の帯域に集計する。
-    return np.stack([np.histogram(freq,bins=EDGES,weights=p)[0] for p in ps])/np.diff(EDGES)
+    return np.stack([np.histogram(freq,bins=edges,weights=p)[0] for p in ps])/np.diff(edges)
 
 
 def reconstruct(stage,raft,ref,volume,ocean,device,batch_size):
@@ -104,10 +113,11 @@ def reconstruct(stage,raft,ref,volume,ocean,device,batch_size):
 
 
 class Results:
-    def __init__(self):
+    def __init__(self,edges=EDGES):
+        self.edges=edges
         self.sse=defaultdict(lambda:np.zeros(2))
         self.count=Counter()
-        self.psd=defaultdict(lambda:np.zeros((2,len(EDGES)-1)))
+        self.psd=defaultdict(lambda:np.zeros((2,len(self.edges)-1)))
         self.frames=Counter()
 
     def point(self,month,subset,errors):
@@ -126,7 +136,7 @@ class Results:
         matplotlib.use('Agg')
         import matplotlib.pyplot as plt
         fig,axes=plt.subplots(2,5,figsize=(18,7),layout='constrained',sharex=True,sharey=True)
-        freq=(EDGES[1:]+EDGES[:-1])/2
+        freq=(self.edges[1:]+self.edges[:-1])/2
         with (out/'rmse.csv').open('w') as f,(out/'psd.csv').open('w') as g:
             a,b=csv.writer(f),csv.writer(g)
             a.writerow(['month','subset','n','baseline_C','proposed_C','proposed_minus_baseline_C'])
@@ -200,13 +210,16 @@ def run(a):
         groups=collect(csv.DictReader(f),lookup,excluded)
     print(f'候補 {len(groups)} ブイ対応時刻',flush=True)
     out.mkdir(parents=True,exist_ok=True)
-    result=Results()
     @lru_cache(maxsize=48)
     def field(t,k):
         return np.load(root/lookup[t]/(k+'.npy'),mmap_mode='r')
     if (len(lat),len(lon))!=(1650,1650):
         raise ValueError('1650×1650の格子が必要です')
     dx=dlon*np.cos(np.deg2rad(lat.mean()))
+    edges=frequency_edges(dy,dx)
+    result=Results(edges)
+    print(f'PSD 格子間隔 東西={dx:.5f} km 南北={dy:.5f} km '
+          f'上限={edges[-1]:.3f} cycles/km 帯域数={len(edges)-1}',flush=True)
     identity=dict(gan=digest(a.run/'gan.pth'),matches=digest(a.matchups/'matches.csv'),
                   signature=sig,smoke=a.smoke,dx_km=dx,dy_km=dy)
     marker=out/'inputs.json'
@@ -264,7 +277,7 @@ def run(a):
         raise ValueError(f'評価対象不足 {excluded}')
     result.save(out)
     write_json(out/'summary.json',dict(status='smoke' if a.smoke else 'complete',excluded=excluded,
-               points=result.count['all','all'],frames=result.frames))
+               psd_edges_per_km=edges.tolist(),points=result.count['all','all'],frames=result.frames))
     print('完了',out,flush=True)
 
 
