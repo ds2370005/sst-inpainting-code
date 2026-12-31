@@ -85,6 +85,10 @@ def reconstruct(stage,raft,ref,volume,ocean,device,batch_size):
         x=torch.from_numpy(np.where(valid,v/17.5-1,0).astype('f'))[None,None]
         m=torch.from_numpy(valid.astype('f'))[None,None]
         base=temporal_mean_nearest(x,m,torch.from_numpy(ocean)[None,None])['baseline']
+        # NN直結では前・中央・後の全窓で偏差推定を省く。
+        if stage is None:
+            images.append(((base+1)*17.5)[0,0].numpy())
+            continue
         pred=predict_full(stage.model,x.to(device),m.to(device),base.to(device)).cpu()
         images.append(((base+pred*float(stage.model.anomaly_scale)+1)*17.5)[0,0].numpy())
     arr=np.stack(images)
@@ -131,7 +135,7 @@ class Results:
             self.psd[m]+=power
             self.frames[m]+=1
 
-    def save(self,out):
+    def save(self,out,nn_direct=False):
         import matplotlib
         matplotlib.use('Agg')
         import matplotlib.pyplot as plt
@@ -151,8 +155,8 @@ class Results:
                 if n:
                     x,y=self.psd[m]/n
                     b.writerows((m,n,*v) for v in zip(freq,1/freq,x,y))
-                    ax.plot(1/freq,x,label='Stage 1')
-                    ax.plot(1/freq,y,'--',label='Proposed')
+                    ax.plot(1/freq,x,label='Mean + NN' if nn_direct else 'Stage 1')
+                    ax.plot(1/freq,y,'--',label='NN + RAFT + Refiner' if nn_direct else 'Proposed')
                     ax.set_xscale("log"); ax.set_yscale("symlog",linthresh=.001)
                     ax.grid(alpha=.3)
         axes.flat[-1].legend()
@@ -184,20 +188,23 @@ def collect(matches,lookup,excluded):
 @torch.no_grad()
 def run(a):
     root,out=a.data_root,a.output
+    direct=getattr(a,"nn_direct",False)
     if out.exists() and any(out.iterdir()) and not a.resume:
         raise ValueError('既存結果を保護するため別の --output を指定してください')
     report=json.loads((a.matchups/'summary.json').read_text())
     sig=json.loads((a.run/'main_inputs.json').read_text())['signature']
     if report['status']!='complete' or Path(report['satellite_root']).resolve()!=root.resolve():
         raise ValueError('ブイ対応付けが未完了、または参照先が異なります')
-    if (digest(a.baseline)!=sig['base_sha256'] or digest(a.weights)!=sig['flow']['raft_sha256']
+    if ((not direct and digest(a.baseline)!=sig['base_sha256']) or digest(a.weights)!=sig['flow']['raft_sha256']
             or digest(root/'dataset.json')!=sig['satellite_manifest_sha256']
             or [digest(root/f'{k}.npy') for k in ('lat','lon')]!=sig['grid_sha256']):
         raise ValueError('本学習の第1段階・RAFT・衛星データとの不一致')
     state=torch.load(a.run/'gan.pth',map_location='cpu',weights_only=True)
     if len(state['history'])!=20:
         raise ValueError('20エポックの本学習結果が必要です')
-    stage=FrozenReconstruction(a.baseline).to(a.device)
+    if direct:
+        print("NN直結評価：偏差生成器なし、既存の学習済みRefinerを再利用",flush=True)
+    stage=None if direct else FrozenReconstruction(a.baseline).to(a.device)
     raft=DifferentiableFrozenRAFT(a.weights,sig['flow']['iterations']).to(a.device)
     ref=FlowGANRefiner(valid_only=True).to(a.device).eval()
     ref.load_state_dict(state['refiner'])
@@ -222,6 +229,8 @@ def run(a):
           f'上限={edges[-1]:.3f} cycles/km 帯域数={len(edges)-1}',flush=True)
     identity=dict(gan=digest(a.run/'gan.pth'),matches=digest(a.matchups/'matches.csv'),
                   signature=sig,smoke=a.smoke,dx_km=dx,dy_km=dy)
+    if direct:
+        identity['mode']='nn_direct_existing_refiner'
     marker=out/'inputs.json'
     if any(out.iterdir()) and (not marker.exists() or json.loads(marker.read_text())!=identity):
         raise ValueError('再開条件が一致しません')
@@ -275,9 +284,9 @@ def run(a):
                 break
     if not result.frames['all'] or not result.count['all','all']:
         raise ValueError(f'評価対象不足 {excluded}')
-    result.save(out)
+    result.save(out,nn_direct=direct)
     write_json(out/'summary.json',dict(status='smoke' if a.smoke else 'complete',excluded=excluded,
-               psd_edges_per_km=edges.tolist(),points=result.count['all','all'],frames=result.frames))
+               mode=identity.get('mode','anomaly'),psd_edges_per_km=edges.tolist(),points=result.count['all','all'],frames=result.frames))
     print('完了',out,flush=True)
 
 
@@ -289,11 +298,14 @@ if __name__=='__main__':
                      ('matchups','/data2/itoh/datas/iquam/matchups_202601_202609_001')]:
         p.add_argument('--'+key,type=Path,default=Path(path))
     p.add_argument('--output',type=Path)
+    p.add_argument('--nn-direct',action='store_true',
+                   help='アノマリー生成器を省き、9時刻平均＋最近傍補間を直接RAFTとRefinerに渡す')
     p.add_argument('--smoke',action='store_true')
     p.add_argument('--device',default='cuda')
     p.add_argument('--batch-size',type=int,default=4)
     p.add_argument('--resume',action='store_true'); args=p.parse_args()
     if args.batch_size<1:
         p.error('バッチサイズは1以上です')
-    args.output=args.output or Path('outputs/eval_domain_land_2026'+('_smoke' if args.smoke else ''))
+    prefix='outputs/eval_nn_direct_2026' if args.nn_direct else 'outputs/eval_domain_land_2026'
+    args.output=args.output or Path(prefix+('_smoke' if args.smoke else ''))
     run(args)

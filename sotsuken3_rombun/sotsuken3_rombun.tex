@@ -66,7 +66,7 @@ Xuら\cite{xuDeepFlowGuidedVideo2019}は，欠損領域のフローを補完し�
 \section{提案手法}
 \subsection{提案手法の概要}
 提案手法の全体構成を図\ref{fig:network}に示す．提案手法は，GANを用いてアノマリー画像の欠損を補完する第1段階と，オプティカルフローの特徴を用いてSST画像の局所的な空間構造を復元する第2段階から構成される．
-以降，第1段階は／／／／／　
+以降，第1段階は　
 
 第1段階では，Hiraharaら\cite{hiraharaCloudFreeSeaSurfaceTemperatureImage2022}のAnomaly Inpainting Networkを参考に，時系列SST画像の欠損補完を行う．まず，6時間間隔の9時刻の観測SST画像から平均水温を求め，平均後も欠損している画素を最近傍補間することで，基準となるSST画像を作成する．次に，各時刻の観測SST画像から基準SST画像を差し引いてアノマリー画像を作成する．9枚のアノマリー画像と観測の有無を1または0で表す二値マスク（Binary Mask）をGenerator 1に入力し，対象時刻の欠損を補完したアノマリー画像を推定する．推定したアノマリー画像を基準SST画像に加算することで，対象時刻の雲による欠損を補完したSST画像を生成する．学習時には，復元したSST画像と日本周辺の海洋状態を数値モデルで計算するJCOPE（Japan Coastal Ocean Predictability Experiment）のSST画像をDiscriminator 1で識別し，敵対的学習を行う．
 

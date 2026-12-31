@@ -72,3 +72,27 @@ def test_himawari_frequency_limit(tmp_path):
     result.frame('2026-01',p)
     result.save(tmp_path)
     assert len((tmp_path/'psd.csv').read_text().splitlines())==89
+
+
+def test_nn_direct_windows(monkeypatch):
+    # 6時間ごとに1℃上がる系列で、3窓の順序・補間・中央時刻を確認する。
+    def forbidden(*args):
+        raise AssertionError('NN直結で偏差生成器が呼ばれました')
+    monkeypatch.setattr('visualize.evaluate_monthly_gan.predict_full', forbidden)
+    v = np.broadcast_to(np.arange(11, dtype='f')[:, None, None]+10, (11,256,256)).copy()
+    v[:,100,100] = np.nan
+    v[9,120,120] = np.nan
+    ocean = np.ones((256,256), bool)
+    ocean[0,0] = False
+
+    def raft(x,y):
+        return torch.cat([y-x,x-y],1)
+
+    def ref(x,f,d):
+        torch.testing.assert_close(x[0,:,100,100],torch.tensor([14.,15.,16.]))
+        torch.testing.assert_close(x[0,:,120,120],torch.tensor([14.,14.5,15.625]))
+        return None, torch.ones_like(x[:,:1])*.25, None
+
+    pair = reconstruct(None,raft,ref,v,ocean,'cpu',1)
+    np.testing.assert_allclose(pair[:,100,100],[15,15.25],atol=1e-5)
+    assert np.isnan(pair[:,0,0]).all()
