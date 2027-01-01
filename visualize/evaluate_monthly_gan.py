@@ -74,7 +74,41 @@ def spectrum(images,mask,dy,dx,lag=256):
     return np.stack([np.histogram(freq,bins=edges,weights=p)[0] for p in ps])/np.diff(edges)
 
 
-def reconstruct(stage,raft,ref,volume,ocean,device,batch_size):
+def save_stages(out,t,volume,pair,features,ocean):
+    """同じ時刻の全域SSTと、前後2組のRAFT特徴を比較する。"""
+    import matplotlib.pyplot as plt
+    from matplotlib.colors import ListedColormap
+    # Refinerへ渡す6成分のうち、移動量を画素単位に戻して表示する。
+    flow = features[[2,5]]*32
+    vmax = max(float(np.nanpercentile(flow,99)),0.01)
+    fig,axes=plt.subplots(2,3,figsize=(17,11),layout='constrained')
+    fig.suptitle(f'SST reconstruction   |   {t:%Y-%m-%d %H:%M} UTC',fontsize=19)
+    for ax,title,data in zip(axes[0],['1   Satellite input','2   Nine-frame mean + nearest fill','4   Refined SST'],
+                             [volume[9],pair[0],pair[1]]):
+        im=ax.imshow(np.where(ocean,data,np.nan),cmap='turbo',vmin=0,vmax=35,interpolation='nearest')
+        ax.set_title(title)
+    fig.colorbar(im,ax=axes[0].tolist(),label='SST (°C)',shrink=.8)
+    for ax,title,data in zip(axes[1,:2],['3a   RAFT   −6 h → target','3b   RAFT   target → +6 h'],flow):
+        im=ax.imshow(data,cmap='viridis',vmin=0,vmax=vmax,interpolation='nearest')
+        ax.set_title(title)
+    fig.colorbar(im,ax=axes[1,:2].tolist(),label='Pixels / 6 h (99th percentile limit)',extend='max',shrink=.8)
+    diff=pair[1]-pair[0]
+    lim=max(float(np.nanpercentile(abs(diff),99)),.01)
+    im=axes[1,2].imshow(diff,cmap='RdBu_r',vmin=-lim,vmax=lim,interpolation='nearest')
+    axes[1,2].set_title('Correction   |   refined − NN')
+    fig.colorbar(im,ax=axes[1,2],label='ΔSST (°C)',extend='both',shrink=.8)
+    for ax in axes.flat:
+        ax.set_facecolor('#dadde0')
+        ax.imshow(np.ma.masked_where(ocean,np.ones_like(ocean)),cmap=ListedColormap(['#343e49']),interpolation='nearest')
+        ax.set_xticks([])
+        ax.set_yticks([])
+    fig.supxlabel('Dark gray: land / excluded    •    Light gray: missing / unsupported')
+    fig.savefig(out/'stages.png',dpi=200)
+    plt.close(fig)
+    print('処理段階の比較画像を保存',t,out/'stages.png',flush=True)
+
+
+def reconstruct(stage,raft,ref,volume,ocean,device,batch_size,preview=None):
     # 平原改良版の既存の全域推論を3つの9時刻窓に適用する。
     images=[]
     for j in range(3):
@@ -103,16 +137,26 @@ def reconstruct(stage,raft,ref,volume,ocean,device,batch_size):
     w=np.outer(edge,edge)
     delta=np.zeros(ocean.shape)
     denom=np.zeros_like(delta)
+    if preview is not None:
+        features=np.zeros((6,*ocean.shape),dtype=np.float32)
     for begin in range(0,len(tiles),batch_size):
         slices=tiles[begin:begin+batch_size]
         a=torch.from_numpy(np.stack([arr[:,ys,xs] for ys,xs in slices])).to(device)
         feat=torch.cat([flow_features(raft(a[:,i:i+1],a[:,i+1:i+2])) for i in (0,1)],1)
         changes=ref(a,feat,None)[1][:,0].cpu().numpy()
+        if preview is not None:
+            # 実際のRefiner入力を補正量と同じ重みで全域に合成する。
+            for key,part in zip(slices,feat.cpu().numpy()):
+                features[(slice(None),*key)]+=part*w
         for key,change in zip(slices,changes):
             delta[key]+=change*w
             denom[key]+=w
     result=np.stack([arr[1],arr[1]+np.divide(delta,denom,out=np.zeros_like(delta),where=denom>0)])
     result[:,~ocean]=np.nan
+    if preview is not None:
+        np.divide(features,denom,out=features,where=denom>0)
+        features[:,~ocean | (denom==0)]=np.nan
+        save_stages(*preview,volume,result,features,ocean)
     return result
 
 
@@ -241,6 +285,14 @@ def run(a):
     targets=sorted(t for t in lookup if START<=t-timedelta(hours=54) and t+timedelta(hours=6)<END)
     if a.smoke:
         targets=[t for t in targets if t in groups]
+    # 乱数を固定し、再開時も同じ1時刻を選ぶ。通常評価の時刻順は変えない。
+    sample=None
+    if direct and getattr(a,'stage_preview',False):
+        available=[t for t in targets if all(t+timedelta(hours=6*j) in lookup for j in range(-9,2))]
+        if not available:
+            raise ValueError('可視化可能な時刻がありません')
+        sample=available[0] if a.smoke else np.random.default_rng(42).choice(available)
+        print('可視化対象',sample,flush=True)
     with (out/'points.csv').open('w') as f:
         writer=csv.writer(f)
         writer.writerow(['buoy_time','satellite_time','platform','row','column','subset','buoy_C','baseline_C','proposed_C'])
@@ -251,7 +303,8 @@ def run(a):
                 excluded['missing_frames']+=len(rows)
                 continue
             dest=out/'frames'/f'{t:%Y%m%dT%H%M%S}.json'
-            if dest.exists():
+            preview=(out,t) if t==sample and not (out/'stages.png').exists() else None
+            if dest.exists() and preview is None:
                 record=json.loads(dest.read_text())
             else:
                 cloud=field(t,'cloud_mask').astype(bool)
@@ -261,7 +314,7 @@ def run(a):
                     land=field(v,'land_mask').astype(bool)
                     ocean &= ~land
                     volume[j,land | ~field(v,'valid_mask').astype(bool)]=np.nan
-                pair=reconstruct(stage,raft,ref,volume,ocean,a.device,a.batch_size)
+                pair=reconstruct(stage,raft,ref,volume,ocean,a.device,a.batch_size,preview)
                 if pair is None:
                     excluded['empty_window']+=len(rows)
                     continue
@@ -303,10 +356,13 @@ if __name__=='__main__':
     p.add_argument('--output',type=Path)
     p.add_argument('--nn-direct',action='store_true',
                    help='アノマリー生成器を省き、9時刻平均＋最近傍補間を直接RAFTとRefinerに渡す')
+    p.add_argument('--stage-preview',action='store_true',help='NN直結の評価中に1時刻の処理段階を可視化')
     p.add_argument('--smoke',action='store_true')
     p.add_argument('--device',default='cuda')
     p.add_argument('--batch-size',type=int,default=4)
     p.add_argument('--resume',action='store_true'); args=p.parse_args()
+    if args.stage_preview and not args.nn_direct:
+        p.error('--stage-preview には --nn-direct が必要です')
     if args.batch_size<1:
         p.error('バッチサイズは1以上です')
     prefix='outputs/eval_nn_direct_2026' if args.nn_direct else 'outputs/eval_domain_land_2026'
