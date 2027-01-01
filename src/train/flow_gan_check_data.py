@@ -12,6 +12,7 @@ import torch
 from src.preprocessing.common import read_array, window_sum, write_json
 from src.models.flow_features import DifferentiableFrozenRAFT, flow_features
 from src.models.flow_refinement import FrozenReconstruction
+from src.models.temporal_baseline import temporal_mean_nearest
 from src.train.train_stage2 import digest, load, spec, tensor, timed
 from src.train.smoke_flow_gan import stamp
 
@@ -31,6 +32,19 @@ def atomic_npz(path, meta, arrays):
     temporary.replace(path)
 
 
+@torch.no_grad()
+def nn_images(sst_c, mask, ocean):
+    """偏差生成器を使わず、本評価と同じ9時刻窓から6時間間隔の3枚を作る。"""
+    if sst_c.ndim != 4 or sst_c.shape[1] != 11 or mask.shape != sst_c.shape:
+        raise ValueError('同形の[B,11,H,W]が必要です')
+    x = torch.where(mask.bool(), sst_c/17.5-1, 0.)
+    images = []
+    for j in range(3):
+        base = temporal_mean_nearest(x[:,None,j:j+9], mask[:,None,j:j+9], ocean)['baseline']
+        images.append((base+1)*17.5)
+    return torch.cat(images, dim=1)
+
+
 def signature(config):
     paths=config['paths']
     common=spec(SimpleNamespace(raft_checkpoint=paths['raft_checkpoint'],iterations=config['flow']['iterations']))
@@ -38,7 +52,7 @@ def signature(config):
     grids=[[digest(root/f'{axis}.npy') for axis in ('lat','lon')] for root in roots]
     if grids[0]!=grids[1]:raise ValueError('JCOPEと衛星の格子が一致しません')
     return dict(format=FORMAT,flow=common,grid_sha256=grids[0],
-                base_sha256=digest(paths['base_checkpoint']),sampling=config['sampling'],
+                base_sha256=None if config.get('nn_direct') else digest(paths['base_checkpoint']),sampling=config['sampling'],
                 satellite_manifest_sha256=digest(roots[0]/'dataset.json'),
                 simulation_manifest_sha256=digest(roots[1]/'simulation.json'),
                 sources=[str(r.resolve()) for r in roots])
@@ -140,8 +154,8 @@ def prepare_cache(config,device,resume=False):
         if simulation.get('units')!='degC':raise ValueError('JCOPEは℃単位が必要です')
         with timed(timings,'load_models',device):
             raft=DifferentiableFrozenRAFT(paths['raft_checkpoint'],config['flow']['iterations']).to(device)
-            stage1=FrozenReconstruction(paths['base_checkpoint']).to(device)
-        if float(stage1.config['data']['time_interval_hours'])!=6:raise ValueError('第1段階の間隔が6時間ではありません')
+            stage1=nn_images if config.get('nn_direct') else FrozenReconstruction(paths['base_checkpoint']).to(device)
+        if not config.get("nn_direct") and float(stage1.config['data']['time_interval_hours'])!=6:raise ValueError('第1段階の間隔が6時間ではありません')
         months=sampling['satellite_months']
         for month in months:
             seed=sampling['seed']+int(month.replace('-',''))

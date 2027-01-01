@@ -54,10 +54,13 @@ def main():
     parser.add_argument('--baseline', type=Path, default=Path(
         'outputs/main_training_baseline_epoch20_001/checkpoints/anomaly/latest.pth'))
     parser.add_argument('--reference', type=Path, default=Path('outputs/monthly_gan_2025_valid'))
-    parser.add_argument('--output', type=Path, default=Path('outputs/main_monthly_gan_epoch20_001'))
-    parser.add_argument('--stage1', type=Path, default=Path('/data2/itoh/datas/main_stage1_2025_valid'))
+    parser.add_argument('--output', type=Path, default=None)
+    parser.add_argument('--stage1', type=Path, default=None)
+    parser.add_argument('--nn-direct',action='store_true',help='偏差生成器を省いてRefinerと識別器を新規学習')
     parser.add_argument('--resume', action='store_true')
     args = parser.parse_args()
+    args.output = args.output or Path('outputs/main_nn_direct_epoch20_001' if args.nn_direct else 'outputs/main_monthly_gan_epoch20_001')
+    args.stage1 = args.stage1 or Path('/data2/itoh/datas/main_nn_direct_2025' if args.nn_direct else '/data2/itoh/datas/main_stage1_2025_valid')
     ref, out = args.reference, args.output
     cfg = json.loads((ref/'config.json').read_text())
     if cfg['method'] != 'monthly_B_valid_v2' or cfg['smoke'] != 'False':
@@ -73,11 +76,12 @@ def main():
             path = cache/f'{t:%Y%m%d%H}.npy'
             if not path.is_file():
                 raise FileNotFoundError(path)
-    check_baseline(torch.load(args.baseline,map_location='cpu',weights_only=True))
+    if not args.nn_direct:
+        check_baseline(torch.load(args.baseline,map_location='cpu',weights_only=True))
     if len(torch.load(ref/'encoder.pth',map_location='cpu',weights_only=True)['history']) != 10:
         raise ValueError('月別CNNの事前学習が10エポック完了していません')
     # 本学習は第1段階だけを新規に事前計算。Realは月別の年間フローを直接使う。
-    config = dict(paths=dict(data_root='/data2/itoh/datas/unified_sst',simulation_root=cfg['input'],
+    config = dict(nn_direct=args.nn_direct,paths=dict(data_root='/data2/itoh/datas/unified_sst',simulation_root=cfg['input'],
                              cache_dir=str(args.stage1),base_checkpoint=str(args.baseline),
                              raft_checkpoint=cfg['weights']),flow=dict(iterations=4),
                   sampling=dict(scope='main_2025',satellite_months=MONTHS,satellite_per_month=0,
@@ -91,7 +95,7 @@ def main():
     # 実装確認のgan.pthは2026年を含むため引き継がない。
     for k in names:
         shutil.copyfile(ref/k,out/k)
-    print('第1段階を固定し、2025年の全衛星候補を検査します',flush=True)
+    print('NN直結（偏差生成器なし）' if args.nn_direct else '第1段階固定', '2025年の全衛星候補を検査します',flush=True)
     manifest = prepare_cache(config,args.device,args.resume)
     check_rows(manifest['stage1'])
     write_json(out/'monthly_samples.json',manifest['monthly'])

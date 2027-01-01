@@ -193,6 +193,9 @@ def run(a):
         raise ValueError('既存結果を保護するため別の --output を指定してください')
     report=json.loads((a.matchups/'summary.json').read_text())
     sig=json.loads((a.run/'main_inputs.json').read_text())['signature']
+    retrained = sig['base_sha256'] is None
+    if retrained and not direct:
+        raise ValueError('NN直結で学習した重みには --nn-direct が必要です')
     if report['status']!='complete' or Path(report['satellite_root']).resolve()!=root.resolve():
         raise ValueError('ブイ対応付けが未完了、または参照先が異なります')
     if ((not direct and digest(a.baseline)!=sig['base_sha256']) or digest(a.weights)!=sig['flow']['raft_sha256']
@@ -203,7 +206,7 @@ def run(a):
     if len(state['history'])!=20:
         raise ValueError('20エポックの本学習結果が必要です')
     if direct:
-        print("NN直結評価：偏差生成器なし、既存の学習済みRefinerを再利用",flush=True)
+        print("NN直結評価：偏差生成器なし、", "NN直結で再学習" if retrained else "既存重みを流用",flush=True)
     stage=None if direct else FrozenReconstruction(a.baseline).to(a.device)
     raft=DifferentiableFrozenRAFT(a.weights,sig['flow']['iterations']).to(a.device)
     ref=FlowGANRefiner(valid_only=True).to(a.device).eval()
@@ -230,7 +233,7 @@ def run(a):
     identity=dict(gan=digest(a.run/'gan.pth'),matches=digest(a.matchups/'matches.csv'),
                   signature=sig,smoke=a.smoke,dx_km=dx,dy_km=dy)
     if direct:
-        identity['mode']='nn_direct_existing_refiner'
+        identity['mode']='nn_direct_retrained' if retrained else 'nn_direct_existing_refiner'
     marker=out/'inputs.json'
     if any(out.iterdir()) and (not marker.exists() or json.loads(marker.read_text())!=identity):
         raise ValueError('再開条件が一致しません')
@@ -307,5 +310,7 @@ if __name__=='__main__':
     if args.batch_size<1:
         p.error('バッチサイズは1以上です')
     prefix='outputs/eval_nn_direct_2026' if args.nn_direct else 'outputs/eval_domain_land_2026'
+    if args.nn_direct and args.run.name=='main_nn_direct_epoch20_001':
+        prefix='outputs/eval_nn_retrained_2026'
     args.output=args.output or Path(prefix+('_smoke' if args.smoke else ''))
     run(args)

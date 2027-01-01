@@ -96,3 +96,15 @@ def test_nn_direct_windows(monkeypatch):
     pair = reconstruct(None,raft,ref,v,ocean,'cpu',1)
     np.testing.assert_allclose(pair[:,100,100],[15,15.25],atol=1e-5)
     assert np.isnan(pair[:,0,0]).all()
+
+
+def test_nn_training_images():
+    from src.train.flow_gan_check_data import nn_images
+    x = torch.arange(10.,21.).view(1,11,1,1).expand(1,11,4,4).clone()
+    mask = torch.ones_like(x)
+    mask[:,:,0,0] = 0
+    mask[:,9,3,3] = 0
+    x[mask==0] = -999.
+    images = nn_images(x,mask,torch.ones(1,1,4,4))
+    torch.testing.assert_close(images[0,:,0,0],torch.tensor([14.,15.,16.]))
+    torch.testing.assert_close(images[0,:,3,3],torch.tensor([14.,14.5,15.625]))
